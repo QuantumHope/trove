@@ -16,6 +16,7 @@ public sealed class ProbeTests
     [InlineData(HttpStatusCode.OK, "<html>not json</html>", ProbeResult.NoTrove)]
     [InlineData(HttpStatusCode.NotFound, "", ProbeResult.NoTrove)]
     [InlineData(HttpStatusCode.BadGateway, "", ProbeResult.Unreachable)]
+    [InlineData(HttpStatusCode.BadGateway, """{"title":"The Trove module can't be reached"}""", ProbeResult.NoTrove)]
     [InlineData(HttpStatusCode.ServiceUnavailable, "", ProbeResult.Unreachable)]
     [InlineData(HttpStatusCode.GatewayTimeout, "", ProbeResult.Unreachable)]
     public async Task What_the_manifest_says_decides(HttpStatusCode status, string body, ProbeResult expected)
@@ -51,7 +52,7 @@ public sealed class ProbeTests
         {
             Asked = request.RequestUri;
             return status is { } code
-                ? Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") })
+                ? Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, body.StartsWith('{') || body.StartsWith('[') ? "application/json" : "text/plain") })
                 : throw new HttpRequestException("No route to host");
         }
     }

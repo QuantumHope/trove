@@ -162,9 +162,34 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
+        probe.Result = ProbeResult.Unreachable;
         await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false, savedForOffline: false);
 
         Assert.Equal(ShellScreen.Offline, shell.Screen);
+    });
+
+    [Fact]
+    public Task A_load_cut_short_while_cora_answers_leaves_trove_alone() => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+
+        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false, savedForOffline: false);
+
+        Assert.Equal(ShellScreen.Trove, shell.Screen);
+    });
+
+    [Fact]
+    public Task Only_troves_own_loads_count_as_trove_loads() => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+
+        Assert.True(shell.IsTroveLoad(new Uri(Cora + "/trove/settings")));
+        Assert.False(shell.IsTroveLoad(new Uri(Cora + "/admin/modules")));
+        Assert.False(shell.IsTroveLoad(new Uri("https://www.youtube.com/embed/abc")));
     });
 
     [Fact]
@@ -206,6 +231,7 @@ public sealed class ShellTests : IDisposable
         await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
         var shell = Shell();
         await shell.StartAsync();
+        probe.Result = ProbeResult.Unreachable;
         await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false, savedForOffline: false);
 
         await shell.ChangeAddressCommand.Execute();

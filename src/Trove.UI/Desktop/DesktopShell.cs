@@ -28,9 +28,10 @@ public sealed class DesktopShell(IJSRuntime js)
                 await using var module = await js.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/desktop.js");
                 info = await module.InvokeAsync<DesktopInfo?>("shell");
             }
-            catch (JSException)
+            catch (Exception)
             {
-                // The script couldn't load (offline with no saved copy of it): treat it as an ordinary browser.
+                // The script couldn't load (offline with no saved copy of it) or interop isn't there: treat it as an
+                // ordinary browser.
                 info = null;
             }
 

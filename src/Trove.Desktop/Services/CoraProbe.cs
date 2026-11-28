@@ -36,9 +36,11 @@ public sealed class CoraProbe(HttpClient http) : ICoraProbe
         try
         {
             using var response = await http.GetAsync(new Uri(CoraAddress.TrovePage(origin), "manifest.webmanifest"), timeout.Token);
-            if ((int)response.StatusCode is 502 or 503 or 504)
+            if ((int)response.StatusCode is 502 or 503 or 504
+                && response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
             {
-                // The proxy in front of CORA (tailscale serve) answers, but CORA behind it doesn't.
+                // The proxy in front of CORA (tailscale serve) answers, but CORA behind it doesn't. CORA's own 502 is a
+                // JSON problem, and means CORA answered: that one falls through to NoTrove.
                 return ProbeResult.Unreachable;
             }
 

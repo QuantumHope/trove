@@ -9,8 +9,11 @@ const savedAtHeader = "X-Trove-Saved-At";
 // Old fingerprinted assets pile up across deploys, so keep only the most recently stored entries.
 const maxEntries = 300;
 // When CORA's machine is off the tailnet, a request isn't refused, it just hangs until the connection times out. After
-// this long, a saved copy answers instead (the network answer still updates the copy if it comes).
-const slowAfterMs = 4000;
+// this long, a saved copy answers instead (the network answer still updates the copy if it comes). Trove's own files
+// are quick for a CORA that's there; API reads get longer, since CORA can be busy building a board, and a saved board
+// shown while CORA is merely slow would say it can't be reached.
+const slowFileMs = 4000;
+const slowApiMs = 20000;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
@@ -76,7 +79,8 @@ self.addEventListener("fetch", (event) => {
         let response;
         let failure;
         try {
-            response = await Promise.race([network, new Promise((resolve) => setTimeout(resolve, slowAfterMs, null))]);
+            const slowAfter = new URL(request.url).pathname.includes("/api/") ? slowApiMs : slowFileMs;
+            response = await Promise.race([network, new Promise((resolve) => setTimeout(resolve, slowAfter, null))]);
         } catch (error) {
             failure = error;
         }
@@ -105,21 +109,25 @@ self.addEventListener("message", (event) => {
         return;
     }
     event.waitUntil((async () => {
-        const cache = await caches.open(cacheName);
-        for (const raw of event.data.urls) {
-            try {
-                const url = new URL(raw, self.registration.scope);
-                if (url.origin !== self.location.origin || await cache.match(url.href)) {
-                    continue;
+        try {
+            const cache = await caches.open(cacheName);
+            for (const raw of event.data.urls) {
+                try {
+                    const url = new URL(raw, self.registration.scope);
+                    if (url.origin !== self.location.origin || await cache.match(url.href)) {
+                        continue;
+                    }
+                    const response = await fetch(url.href);
+                    if (response.ok && response.type === "basic") {
+                        await remember(new Request(url.href), response);
+                    }
+                } catch {
+                    // One file not kept; the rest still are.
                 }
-                const response = await fetch(url.href);
-                if (response.ok && response.type === "basic") {
-                    await remember(new Request(url.href), response);
-                }
-            } catch {
-                // One file not kept; the rest still are.
             }
+            event.ports[0]?.postMessage("kept");
+        } catch {
+            event.ports[0]?.postMessage("failed");
         }
-        event.ports[0]?.postMessage("kept");
     })());
 });

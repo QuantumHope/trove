@@ -315,6 +315,12 @@ public sealed class ShellViewModel : ReactiveObject
             return;
         }
 
+        if (!succeeded && await probe.CheckAsync(origin) == ProbeResult.Ready)
+        {
+            // CORA is there, so this wasn't CORA going away: a load cut short by another (two quick reloads, say).
+            return;
+        }
+
         if (succeeded)
         {
             if (savedForOffline && !preferences.OpenedTrove)
@@ -332,6 +338,10 @@ public sealed class ShellViewModel : ReactiveObject
                 ? $"Trove couldn't load from {Host(origin)}, and the copy this window saved couldn't be opened either. Check that this computer is on your tailnet, then try again."
                 : $"Trove couldn't load from {Host(origin)}, and this window has no saved copy of it yet. Check that this computer is on your tailnet, then try again.");
     }
+
+    /// <summary>Whether a finished load was Trove itself, on this CORA, while the window shows it.</summary>
+    public bool IsTroveLoad(Uri? uri) =>
+        Screen == ShellScreen.Trove && preferences.CoraAddress is { } origin && ShellRoutes.IsTrove(uri, origin);
 
     /// <summary>The page's theme choice, read after each load, so the window's own screens match it next time.</summary>
     public async Task OnThemeReportedAsync(string? theme)

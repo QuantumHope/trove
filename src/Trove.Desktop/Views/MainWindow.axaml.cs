@@ -171,7 +171,8 @@ public sealed partial class MainWindow : Window
             }
 
             // An async void handler: anything that escaped it would close the app.
-            var load = ++loads;
+            // Only Trove's own loads count, not the CORA pages and links the window cancelled and sent elsewhere.
+            var load = shell.IsTroveLoad(e.Request) ? ++loads : loads;
             try
             {
                 var saved = e.IsSuccess && await ReadScriptAsync(view, SavedScript) == "yes";

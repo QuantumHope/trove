@@ -33,6 +33,8 @@ When CORA can't be reached, the window still opens Trove and shows the last boar
 that says how old it is. Changes don't save until CORA answers again. Before Trove has opened once, there's no saved
 copy, so the window says CORA can't be reached and offers **Try again**.
 
+![The window's connect screen](docs/screenshots/desktop/connect-dark.png)
+
 ```bash
 dotnet run --project src/Trove.Desktop
 ```

@@ -20,8 +20,10 @@ public sealed class ConnectionHandler(ConnectionStatus status) : DelegatingHandl
         {
             response = await base.SendAsync(request, cancellationToken);
         }
-        catch (HttpRequestException ex) when (ex.StatusCode is null && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested
+                                   && (ex is HttpRequestException { StatusCode: null } or OperationCanceledException))
         {
+            // Nothing answered: refused, or (with the caller still waiting) HttpClient's own timeout ran out.
             status.Unreachable();
             throw new HttpRequestException(request.Method == HttpMethod.Get ? NothingSaved : ChangeNotSaved, ex);
         }

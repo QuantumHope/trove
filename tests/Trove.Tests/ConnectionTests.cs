@@ -92,6 +92,24 @@ public sealed class ConnectionTests : BunitContext
         Assert.False(status.IsOffline);
     }
 
+    [Fact]
+    public async Task Httpclients_own_timeout_counts_as_unreachable()
+    {
+        var status = new ConnectionStatus();
+        using var client = Client(status, new TimesOut());
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("api/playthroughs"));
+
+        Assert.Equal(ConnectionHandler.NothingSaved, ex.Message);
+        Assert.True(status.IsOffline);
+    }
+
+    private sealed class TimesOut : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout");
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.BadGateway)]
     [InlineData(HttpStatusCode.ServiceUnavailable)]

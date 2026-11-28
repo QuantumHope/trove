@@ -87,8 +87,10 @@
     protected override async Task OnInitializedAsync()
     {
         Setup.Changed += OnSetupChanged;
-        desktop = await Shell.GetAsync();
+        // Neither waits on the other: the CORA section shouldn't wait on the window check.
+        var window = Shell.GetAsync();
         await LoadAsync();
+        desktop = await window;
     }
 
     private async Task LoadAsync()
