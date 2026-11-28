@@ -24,8 +24,9 @@ the date. Each CORA account has its own board.
 ## Desktop window
 
 `src/Trove.Desktop` is a desktop window for Trove, like the other HopeLab apps: it opens your CORA's `/trove/` in a
-native window, so Trove gets its own icon and taskbar entry. The first start asks for CORA's address (such as
-`https://cora.your-tailnet.ts.net`) and checks that CORA serves Trove there. Change it later under
+native window, so Trove gets its own icon and taskbar entry. The first start asks which CORA to use: Production
+(`cora-cortex.tail8adeb6.ts.net`), Development (`deep-thought.tail8adeb6.ts.net`) or a custom address, such as a local
+`http://localhost:5173`. It starts on Production and checks that CORA serves Trove there. Change it later under
 **Settings → This window → Change CORA address…** in Trove. Links to CORA's own pages, such as Admin → Modules, open
 in your usual browser, so the window stays on Trove.
 

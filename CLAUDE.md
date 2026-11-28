@@ -40,7 +40,9 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `ShellViewModel` holds the whole flow and `MainWindow.axaml.cs` only wires the web view to it. It adds
   `TroveDesktop/<version>` to the user agent, which `Trove.UI`'s `DesktopShell` reads (`desktop.js`) to show the
   "This window" card on Settings. That card links to `desktop/change-cora-address`; the window catches the link
-  (`ShellRoutes.ChangeAddress`) and shows its connect screen. Keep the two paths in step. Settings live in
+  (`ShellRoutes.ChangeAddress`) and shows its connect screen. Keep the two paths in step. The connect screen offers
+  the two tailnet CORAs in `KnownCoraServers` or a custom address; `ServerChoice` follows the address field, so a typed
+  preset address selects its preset. Settings live in
   `~/.trove/desktop.json` (`TROVE_HOME` moves the folder); the web view's storage, with the saved board, in
   `~/.trove/webview`. Links that open a new tab go to the system browser.
 - Offline: `service-worker.js` answers a failed `/api/` read from its last copy and marks it with `X-Trove-Saved-At`.

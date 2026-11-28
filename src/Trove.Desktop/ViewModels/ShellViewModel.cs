@@ -58,7 +58,7 @@ public sealed class ShellViewModel : ReactiveObject
         this.probe = probe;
         Version = version;
         preferences = settings.Load();
-        addressText = preferences.CoraAddress ?? "";
+        addressText = preferences.CoraAddress ?? KnownCoraServers.Production;
 
         var idle = this.WhenAnyValue(x => x.IsChecking, checking => !checking);
         ConnectCommand = ReactiveCommand.CreateFromTask(ConnectAsync, idle);
@@ -105,7 +105,62 @@ public sealed class ShellViewModel : ReactiveObject
         {
             this.RaiseAndSetIfChanged(ref addressText, value);
             ConnectProblem = null;
+            RaiseServerChoice();
         }
+    }
+
+    /// <summary>Which CORA the address is: production, development, or a custom one. Follows the address field.</summary>
+    public CoraServerChoice ServerChoice => KnownCoraServers.ChoiceFor(AddressText);
+
+    /// <summary>The Production option. Picking it fills in that CORA's address.</summary>
+    public bool UsesProduction
+    {
+        get => ServerChoice == CoraServerChoice.Production;
+        set { if (value) PickServer(CoraServerChoice.Production); }
+    }
+
+    /// <summary>The Development option. Picking it fills in that CORA's address.</summary>
+    public bool UsesDevelopment
+    {
+        get => ServerChoice == CoraServerChoice.Development;
+        set { if (value) PickServer(CoraServerChoice.Development); }
+    }
+
+    /// <summary>The Custom option: the address field is for typing.</summary>
+    public bool UsesCustom
+    {
+        get => ServerChoice == CoraServerChoice.Custom;
+        set { if (value) PickServer(CoraServerChoice.Custom); }
+    }
+
+    public string ProductionHost => Host(KnownCoraServers.Production);
+
+    public string DevelopmentHost => Host(KnownCoraServers.Development);
+
+    /// <summary>
+    /// Fills the field from a preset. Custom empties a preset's address so the field is ready to type into, and keeps
+    /// anything already typed.
+    /// </summary>
+    public void PickServer(CoraServerChoice choice)
+    {
+        if (KnownCoraServers.OriginOf(choice) is { } origin)
+        {
+            AddressText = origin;
+        }
+        else if (ServerChoice != CoraServerChoice.Custom)
+        {
+            AddressText = "";
+        }
+
+        RaiseServerChoice();
+    }
+
+    private void RaiseServerChoice()
+    {
+        this.RaisePropertyChanged(nameof(ServerChoice));
+        this.RaisePropertyChanged(nameof(UsesProduction));
+        this.RaisePropertyChanged(nameof(UsesDevelopment));
+        this.RaisePropertyChanged(nameof(UsesCustom));
     }
 
     /// <summary>Why the last connect didn't work, under the field; null when there's nothing to say.</summary>
@@ -141,7 +196,7 @@ public sealed class ShellViewModel : ReactiveObject
 
     public string ConnectIntro => CanCancel
         ? "Trove opens from this CORA. Your boards, goals and settings stay in CORA, so another CORA has its own."
-        : "Trove's boards live in your CORA. Type its address once and this window opens Trove from there every time.";
+        : "Trove's boards live in your CORA. Pick which one once and this window opens Trove from there every time.";
 
     public string OfflineTitle
     {
@@ -264,7 +319,7 @@ public sealed class ShellViewModel : ReactiveObject
 
     private void ShowConnect()
     {
-        AddressText = preferences.CoraAddress ?? "";
+        AddressText = preferences.CoraAddress ?? KnownCoraServers.Production;
         ConnectProblem = null;
         RaiseConnectText();
         Screen = ShellScreen.Connect;
