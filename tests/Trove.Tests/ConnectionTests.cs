@@ -81,12 +81,30 @@ public sealed class ConnectionTests : BunitContext
     public async Task An_error_from_cora_itself_passes_through_untouched()
     {
         var status = new ConnectionStatus();
-        using var client = Client(status, new Answers(new HttpResponseMessage(HttpStatusCode.BadGateway)));
+        using var client = Client(status, new Answers(new HttpResponseMessage(HttpStatusCode.BadGateway)
+        {
+            Content = new StringContent("""{"title":"The Trove module can't be reached"}""", System.Text.Encoding.UTF8, "application/problem+json"),
+        }));
 
         var response = await client.GetAsync("api/playthroughs");
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.False(status.IsOffline);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task The_proxy_answering_for_cora_counts_as_unreachable(HttpStatusCode code)
+    {
+        var status = new ConnectionStatus();
+        using var client = Client(status, new Answers(new HttpResponseMessage(code) { Content = new StringContent("Bad Gateway") }));
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("api/playthroughs"));
+
+        Assert.Equal(ConnectionHandler.NothingSaved, ex.Message);
+        Assert.True(status.IsOffline);
     }
 
     [Fact]

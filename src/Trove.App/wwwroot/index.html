@@ -20,7 +20,14 @@
     <div id="app"><p class="trove-empty" style="padding: 2rem">Loading Trove…</p></div>
     <script src="_framework/blazor.webassembly.js"></script>
     <script>
+        // Whether the service worker served this page, so what it loads is saved for offline. The first visit isn't;
+        // Trove.App.lib.module.js has the worker keep that visit's files once Trove has started.
+        window.troveOffline = { saved: false };
         if ("serviceWorker" in navigator) {
+            window.troveOffline.saved = !!navigator.serviceWorker.controller;
+            if (performance.setResourceTimingBufferSize) {
+                performance.setResourceTimingBufferSize(1000);
+            }
             navigator.serviceWorker.register("service-worker.js", { scope: "./" });
         }
     </script>

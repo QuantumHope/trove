@@ -62,9 +62,13 @@ public sealed class ShellViewModel : ReactiveObject
 
         var idle = this.WhenAnyValue(x => x.IsChecking, checking => !checking);
         ConnectCommand = ReactiveCommand.CreateFromTask(ConnectAsync, idle);
-        CancelCommand = ReactiveCommand.Create(Cancel);
+        CancelCommand = ReactiveCommand.Create(Cancel, idle);
         RetryCommand = ReactiveCommand.CreateFromTask(StartAsync, idle);
         ChangeAddressCommand = ReactiveCommand.Create(ShowConnect);
+
+        // Without these, an error in a command (a settings file that can't be written) would close the app.
+        ConnectCommand.ThrownExceptions.Subscribe(e => ConnectProblem = $"Couldn't save the address: {e.Message}");
+        RetryCommand.ThrownExceptions.Subscribe(_ => Screen = ShellScreen.Offline);
     }
 
     public string Version { get; }
@@ -300,9 +304,9 @@ public sealed class ShellViewModel : ReactiveObject
     }
 
     /// <summary>
-    /// A load finished. Trove failing to load means offline. Trove loading under its service worker means a saved copy
-    /// exists from now on. The first load of all isn't under it (the page registers it after starting), so nothing
-    /// from that load is saved yet, and the window waits for a load that is.
+    /// A load finished. Trove failing to load means offline. Trove saying its files are saved for offline means a saved
+    /// copy exists from now on. On the first visit that takes a moment after the load (the page hands its files to
+    /// the service worker once Trove has started), so the window asks again until it is.
     /// </summary>
     public async Task OnNavigatedAsync(Uri? uri, bool succeeded, bool savedForOffline)
     {
@@ -324,7 +328,9 @@ public sealed class ShellViewModel : ReactiveObject
 
         ShowOffline(
             "CORA can't be reached",
-            $"Trove couldn't load from {Host(origin)}, and this window has no saved copy of it. Check that this computer is on your tailnet, then try again.");
+            preferences.OpenedTrove
+                ? $"Trove couldn't load from {Host(origin)}, and the copy this window saved couldn't be opened either. Check that this computer is on your tailnet, then try again."
+                : $"Trove couldn't load from {Host(origin)}, and this window has no saved copy of it yet. Check that this computer is on your tailnet, then try again.");
     }
 
     /// <summary>The page's theme choice, read after each load, so the window's own screens match it next time.</summary>

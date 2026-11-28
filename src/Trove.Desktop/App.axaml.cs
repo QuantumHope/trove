@@ -22,6 +22,12 @@ public sealed class App : Application
             var home = TroveHome.ForUser();
             var shell = new ShellViewModel(new DesktopSettings(home.SettingsFile), new CoraProbe(new HttpClient()), DesktopVersion.Current);
             WindowTheme.Apply(this, shell.Theme);
+            if (PlatformSettings is { } platform)
+            {
+                // "system" follows the computer while the window is open, as Trove's pages do.
+                platform.ColorValuesChanged += (_, _) => WindowTheme.Apply(this, shell.Theme);
+            }
+
             desktop.MainWindow = new MainWindow(home) { DataContext = shell };
         }
 

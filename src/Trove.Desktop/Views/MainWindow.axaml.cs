@@ -18,12 +18,18 @@ public sealed partial class MainWindow : Window
     /// <summary>Reads Trove's theme choice; "" when the page isn't Trove.</summary>
     private const string ThemeScript = "(window.trove && window.trove.theme) ? window.trove.theme.get() : ''";
 
-    /// <summary>"yes" when Trove's service worker served this load, so the pages it saves are there offline.</summary>
-    private const string SavedScript = "(navigator.serviceWorker && navigator.serviceWorker.controller) ? 'yes' : ''";
+    /// <summary>"yes" once Trove's files are saved for offline (index.html and Trove.App.lib.module.js set it).</summary>
+    private const string SavedScript = "(window.troveOffline && window.troveOffline.saved) ? 'yes' : ''";
+
+    /// <summary>On a first visit Trove saves its files a moment after loading; how often and how long to ask.</summary>
+    private static readonly TimeSpan SavedCheckEvery = TimeSpan.FromSeconds(2);
+    private const int SavedChecks = 30;
 
     private readonly TroveHome home;
     private NativeWebView? webView;
     private bool adapterReady;
+    private ShellViewModel? attached;
+    private int loads;
 
     public MainWindow() : this(TroveHome.ForUser())
     {
@@ -40,11 +46,17 @@ public sealed partial class MainWindow : Window
 
     private void Attach()
     {
-        if (Shell is not { } shell)
+        if (Shell is not { } shell || ReferenceEquals(shell, attached))
         {
             return;
         }
 
+        if (attached is not null)
+        {
+            attached.PropertyChanged -= OnShellChanged;
+        }
+
+        attached = shell;
         shell.PropertyChanged += OnShellChanged;
         _ = shell.StartAsync();
     }
@@ -159,6 +171,7 @@ public sealed partial class MainWindow : Window
             }
 
             // An async void handler: anything that escaped it would close the app.
+            var load = ++loads;
             try
             {
                 var saved = e.IsSuccess && await ReadScriptAsync(view, SavedScript) == "yes";
@@ -166,6 +179,17 @@ public sealed partial class MainWindow : Window
                 if (e.IsSuccess)
                 {
                     await shell.OnThemeReportedAsync(await ReadScriptAsync(view, ThemeScript));
+                }
+
+                // A first visit saves its files a moment after loading: ask until it says so, or another load starts.
+                for (var i = 0; e.IsSuccess && !saved && i < SavedChecks && load == loads && shell.ShowsTrove; i++)
+                {
+                    await Task.Delay(SavedCheckEvery);
+                    if (load == loads && await ReadScriptAsync(view, SavedScript) == "yes")
+                    {
+                        saved = true;
+                        await shell.OnNavigatedAsync(e.Request, succeeded: true, savedForOffline: true);
+                    }
                 }
             }
             catch (Exception)

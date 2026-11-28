@@ -58,8 +58,9 @@ public sealed class CoraProbe(HttpClient http) : ICoraProbe
         {
             return ProbeResult.NoTrove;
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
+            // Refused, timed out, or cut off mid-answer (HttpIOException): nothing usable answered.
             return ProbeResult.Unreachable;
         }
     }
