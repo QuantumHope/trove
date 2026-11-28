@@ -25,35 +25,43 @@
 <header class="trove-page-header">
     <div class="trove-page-heading">
         <h1>Reading list</h1>
-        <p class="trove-lead">Links you save and posts from your feeds, with where CORA is on each one.</p>
+        <p class="trove-lead trove-board-lead">Links you save and posts from your feeds, with where CORA is on each one.</p>
     </div>
     <div class="trove-toolbar">
-        <a class="trove-button" href="@CoraLinks.Feeds">Feeds in CORA</a>
+        <a class="trove-button trove-feeds-link" href="@CoraLinks.Feeds">Feeds in CORA</a>
         <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showIgnored ? "true" : "false")" @onclick="() => showIgnored = !showIgnored">
-            @(showIgnored ? "Hide ignored" : "Show ignored") <span class="trove-count">@Count(ReadState.Ignored)</span>
+            @(showIgnored ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(ReadState.Ignored)</span>
         </button>
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-article" : null)"
+                @onclick="ToggleAdd">+ Add</button>
     </div>
 </header>
 
-<form class="trove-add-panel" @onsubmit="AddAsync" @onsubmit:preventDefault aria-labelledby="add-article-heading">
-    <h2 id="add-article-heading" class="trove-add-heading">Add an article</h2>
+@if (showAdd)
+{
+<form id="add-article" class="trove-add-panel" @onsubmit="AddAsync" @onsubmit:preventDefault aria-labelledby="add-article-heading">
+    <div class="trove-add-head">
+        <h2 id="add-article-heading" class="trove-add-heading">Add an article</h2>
+        <button type="button" class="trove-icon-button trove-add-close" aria-label="Close" title="Close" @onclick="() => showAdd = false"><span aria-hidden="true">✕</span></button>
+    </div>
     <div class="trove-add-fields">
         <label class="trove-field is-url">
             <span class="trove-field-label">Link</span>
             <input id="article-url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link"
-                   @bind="url" @bind:event="oninput" maxlength="2048" required />
+                   @bind="url" @bind:event="oninput" maxlength="2048" required @ref="urlInput" />
         </label>
         <label class="trove-field is-title">
             <span class="trove-field-label">Title <span class="trove-field-optional">optional</span></span>
             <input id="article-title" type="text" autocomplete="off" placeholder="Uses the page's address if blank" @bind="title" @bind:event="oninput" maxlength="300" />
         </label>
-        <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@adding">@(adding ? "Adding…" : "Add to Read next")</button>
+        <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@adding">@(adding ? "Adding…" : "Add to Up next")</button>
     </div>
     <label class="trove-add-cora">
         <input type="checkbox" @bind="addToCora" />
         <span><strong>Also send it to CORA.</strong> CORA pulls the page's text for you to check, then analyzes it into your knowledge.</span>
     </label>
 </form>
+}
 
 @if (Board.Feeds is { Error: { } feedError })
 {
@@ -73,13 +81,9 @@
 
 @if (message is not null)
 {
-    <div class="trove-banner @(messageIsError ? "is-error" : "is-ok")" role="@(messageIsError ? "alert" : "status")">
+    <div class="trove-banner is-error" role="alert">
         <span>@message</span>
         <span class="trove-banner-actions">
-            @if (messageLink is { } link)
-            {
-                <a class="trove-button is-small" href="@link.Href">@link.Label</a>
-            }
             <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
         </span>
     </div>
@@ -101,7 +105,7 @@
             <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
             @foreach (var article in InColumn(state))
             {
-                <ArticleCard @key="article.Id" Article="article" Now="now" OnMove="MoveAsync" OnRemove="RemoveAsync"
+                <ArticleRow @key="article.Id" Article="article" Now="now" OnMove="MoveAsync" OnRemove="RemoveAsync"
                              OnAddToCora="AddToCoraAsync" AddingToCora="addingToCora.Contains(article.Id)" />
             }
             @if (Count(state) == 0)
@@ -112,16 +116,20 @@
     }
 </section>
 
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
 @code {
     private bool showIgnored;
+    private bool showAdd;
+    private bool focusUrl;
+    private ElementReference urlInput;
+    private Notice? notice;
     private bool adding;
     private bool addToCora;
     private readonly HashSet<string> addingToCora = [];
     private string url = "";
     private string title = "";
     private string? message;
-    private bool messageIsError;
-    private (string Label, string Href)? messageLink;
     private string? loadError;
     private ReadState tab = ReadState.ReadNext;
     private DateTimeOffset now;
@@ -146,6 +154,8 @@
         try
         {
             Board = await Library.GetBoardAsync();
+            // An empty list opens with the add form, since adding is the only thing to do.
+            showAdd = showAdd || Board.Articles.Count == 0;
         }
         catch (HttpRequestException ex)
         {
@@ -176,10 +186,10 @@
     private static string Empty(ReadState state) => state switch
     {
         ReadState.New => "Posts from feeds you send to Trove land here.",
-        ReadState.ReadNext => "Add a link above to read it later.",
+        ReadState.ReadNext => "Press Add to save a link for later.",
         ReadState.Reading => "Nothing open right now.",
         ReadState.Done => "Finished articles land here.",
-        _ => "Nothing ignored.",
+        _ => "Nothing skipped.",
     };
 
     private async Task AddAsync()
@@ -193,14 +203,14 @@
             Board = Board! with { Articles = [result.Article, .. Board.Articles.Where(a => a.Id != result.Article.Id)] };
             var saved = result.AlreadySaved
                 ? $"That link was already on your list. It's in {result.Article.State.Label()}."
-                : "Added to Read next.";
+                : "Added to Up next.";
             if (result.CoraError is { } coraError)
             {
                 Show($"{saved} {coraError}", isError: true);
             }
             else if (addToCora && result.Article.Cora is { } cora)
             {
-                Show($"{saved} {CoraOutcome(cora)}", isError: false, LinkFor(cora));
+                Show($"{saved} {CoraOutcome(cora)}", isError: CoraFailed(cora), LinkFor(cora));
             }
             else
             {
@@ -209,6 +219,7 @@
             tab = result.Article.State;
             url = "";
             title = "";
+            showAdd = false;
         }
         catch (ArgumentException ex)
         {
@@ -228,12 +239,44 @@
         }
     }
 
-    private Task MoveAsync((Article Article, ReadState State) move) =>
-        SaveAsync(async () =>
+    private async Task MoveAsync((Article Article, ReadState State) move)
+    {
+        var before = move.Article;
+        if (await SaveAsync(() => PutAsync(before.Id, move.State)))
         {
-            var saved = await Library.MoveAsync(move.Article.Id, new MoveArticleRequest(move.State, Today));
-            Board = Board! with { Articles = [.. Board.Articles.Select(a => a.Id == saved.Id ? saved : a)] };
-        });
+            notice = new Notice(
+                move.State == ReadState.Ignored ? $"Skipped {before.Title}" : $"Moved {before.Title} to {move.State.Label()}",
+                Undo: () => SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)));
+        }
+    }
+
+    // day: the day it was read, when it goes back to Done; today otherwise.
+    private async Task PutAsync(string id, ReadState state, DateOnly? day = null)
+    {
+        var saved = await Library.MoveAsync(id, new MoveArticleRequest(state, day ?? Today));
+        Board = Board! with { Articles = [.. Board.Articles.Select(a => a.Id == saved.Id ? saved : a)] };
+    }
+
+    private void ToggleAdd()
+    {
+        showAdd = !showAdd;
+        focusUrl = showAdd;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusUrl && showAdd)
+        {
+            focusUrl = false;
+            try
+            {
+                await urlInput.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            {
+            }
+        }
+    }
 
     private async Task AddToCoraAsync(Article article)
     {
@@ -247,7 +290,7 @@
             Board = Board! with { Articles = [.. Board.Articles.Select(a => a.Id == saved.Id ? a with { Cora = saved.Cora } : a)] };
             if (saved.Cora is { } cora)
             {
-                Show(CoraOutcome(cora), isError: false, LinkFor(cora));
+                Show(CoraOutcome(cora), isError: CoraFailed(cora), LinkFor(cora));
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
@@ -273,21 +316,47 @@
         _ => "CORA couldn't read this page.",
     };
 
-    private Task RemoveAsync(Article article) =>
-        SaveAsync(async () =>
+    // A page CORA couldn't read waits in a banner rather than a note that goes by itself.
+    private static bool CoraFailed(CoraKnowledge cora) => cora.State is not (KnowledgeState.InCora or KnowledgeState.Queued);
+
+    private async Task RemoveAsync(Article article)
+    {
+        var removed = await SaveAsync(async () =>
         {
             await Library.RemoveAsync(article.Id);
             Board = Board! with { Articles = [.. Board.Articles.Where(a => a.Id != article.Id)] };
         });
+        if (removed)
+        {
+            notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article));
+        }
+    }
 
-    private async Task SaveAsync(Func<Task> change)
+    // Saves the link again under its title and returns it to its column. Only links you saved can be removed, so the
+    // address is all it needs; CORA's part is looked up by address, so it comes back too.
+    private Task PutBackAsync(Article article) =>
+        SaveAsync(async () =>
+        {
+            var result = await Library.AddAsync(new AddArticleRequest(article.Url, article.Title));
+            var back = result.Article;
+            if (back.State != article.State)
+            {
+                back = await Library.MoveAsync(back.Id, new MoveArticleRequest(article.State, article.ReadOn ?? Today));
+            }
+
+            Board = Board! with { Articles = [back, .. Board.Articles.Where(a => a.Id != back.Id)] };
+        });
+
+    /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
+    private async Task<bool> SaveAsync(Func<Task> change)
     {
         message = null;
         try
         {
             await change();
+            return true;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             Show($"That change didn't save. {ex.Message}", isError: true);
         }
@@ -295,16 +364,26 @@
         {
             Show(UnreadableAnswer, isError: true);
         }
+
+        return false;
     }
 
     // The banner's one link into CORA, when the card's row opens CORA too.
     private static (string Label, string Href)? LinkFor(CoraKnowledge cora) =>
         CoraLinks.For(cora) is { } href ? (cora.Action == CoraAction.CheckText ? "Check text" : "View in CORA", href) : null;
 
+    // An error waits in a banner until it's dismissed; anything else is a short note at the bottom that goes by itself.
     private void Show(string text, bool isError, (string Label, string Href)? link = null)
     {
-        message = text;
-        messageIsError = isError;
-        messageLink = link;
+        if (isError)
+        {
+            notice = null;
+            message = text;
+        }
+        else
+        {
+            message = null;
+            notice = new Notice(text, Link: link);
+        }
     }
 }

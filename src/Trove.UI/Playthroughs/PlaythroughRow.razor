@@ -1,0 +1,99 @@
+@* One video as a compact row: a small thumbnail with its length, the game leading the title, then the capture details
+   and age. The thumbnail and title open the video in Trove's player. On the right, the next step as one button, Skip
+   (✕) while it's still waiting to be sorted, and every other move in the ⋯ menu, with the YouTube page. *@
+
+<article class="trove-row-item has-thumb trove-video" data-video="@Video.VideoId">
+    <a class="trove-video-thumb" href="@WatchHere" tabindex="-1" aria-hidden="true">
+        <img src="@Video.ThumbnailUrl" alt="" loading="lazy" />
+        <span class="trove-video-length">@VideoFormat.Length(Video.Duration)</span>
+    </a>
+    <div class="trove-row-body">
+        <a class="trove-video-title" href="@WatchHere" title="@Video.Title">@title.Game</a>
+        <p class="trove-video-meta">
+            @if (title.Details is { } details)
+            {
+                <span class="trove-video-tag">@details</span>
+            }
+            <span>@string.Join(" · ", Meta())</span>
+        </p>
+
+        @if (Video.State.CanRate())
+        {
+            <StarRatingInput Value="Video.Rating" ValueChanged="rating => OnRate.InvokeAsync((Video, rating))" Label="@($"Your rating for {title.Game}")" />
+        }
+        @if (Video.State == WatchState.Done && Video.WatchedOn is { } watched)
+        {
+            <p class="trove-video-watched">@($"Watched {VideoFormat.Day(watched)}")</p>
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (Video.State == WatchState.WatchNext)
+        {
+            @* Up next's next step is to watch it; pressing play moves it to In progress. *@
+            <a class="trove-button is-small trove-row-forward" href="@WatchHere" aria-label="@($"Watch {title.Game}")">Watch</a>
+        }
+        else if (Video.State.Forward() is { } forward)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward" @onclick="() => OnMove.InvokeAsync((Video, forward.To))"
+                    aria-label="@($"{forward.Label}: {title.Game}")">@forward.Label</button>
+        }
+        @if (ShowsSkip)
+        {
+            <button type="button" class="trove-icon-button trove-row-skip" title="Skip" aria-label="@($"Skip {title.Game}")"
+                    @onclick="() => OnMove.InvokeAsync((Video, WatchState.Ignored))"><span aria-hidden="true">✕</span></button>
+        }
+        <RowMenu Label="@($"More for {title.Game}")">
+            @foreach (var state in MenuMoves)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Video, state))">
+                    @(state == WatchState.Ignored ? "Skip" : $"Move to {state.Label()}")
+                </button>
+            }
+            <hr class="trove-menu-divider" />
+            <a role="menuitem" class="trove-menu-item" href="@Video.WatchUrl" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+        </RowMenu>
+    </div>
+</article>
+
+@code {
+    private (string Game, string? Details) title;
+
+    [Parameter, EditorRequired] public Playthrough Video { get; set; } = default!;
+
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Show the channel's name, for when the board follows more than one channel.</summary>
+    [Parameter] public bool ShowChannel { get; set; }
+
+    [Parameter] public EventCallback<(Playthrough Video, WatchState State)> OnMove { get; set; }
+
+    [Parameter] public EventCallback<(Playthrough Video, decimal? Rating)> OnRate { get; set; }
+
+    // Relative to Trove's base (/trove/), like every other link inside the app.
+    private string WatchHere => "library/youtube/watch/" + Uri.EscapeDataString(Video.VideoId);
+
+    private bool ShowsSkip => Video.State is WatchState.New or WatchState.WatchNext;
+
+    // Every other column, leaving out the one the forward button already offers and Skip when ✕ is beside it.
+    private IEnumerable<WatchState> MenuMoves => WatchStates.All.Where(s =>
+        s != Video.State
+        && !(Video.State != WatchState.WatchNext && Video.State.Forward()?.To == s)
+        && !(ShowsSkip && s == WatchState.Ignored));
+
+    protected override void OnParametersSet() => title = VideoTitle.Split(Video.Title);
+
+    private IEnumerable<string> Meta()
+    {
+        if (ShowChannel)
+        {
+            yield return Video.ChannelTitle;
+        }
+
+        if (Video.ViewCount is not null)
+        {
+            yield return VideoFormat.Views(Video.ViewCount);
+        }
+
+        yield return VideoFormat.Ago(Video.PublishedAt, Now);
+    }
+}

@@ -255,7 +255,7 @@ h1:focus { outline: none; }
 .trove-button.is-small { min-height: 28px; padding: 0 10px; border-radius: 6px; font-size: var(--type-micro-size); }
 .trove-button.is-accent { border-color: var(--accent-blue); color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 10%, var(--surface-elevated)); }
 .trove-button.is-accent:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-blue) 18%, var(--surface-elevated)); }
-.trove-button:focus-visible, .trove-tab:focus-visible, .trove-stars:focus-visible, .trove-state-select:focus-visible,
+.trove-button:focus-visible, .trove-tab:focus-visible, .trove-stars:focus-visible,
 .trove-key-row input:focus-visible, .trove-add-panel input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .trove-chip.is-link, .trove-pill.is-link { color: var(--accent-blue); border-color: var(--accent-blue); text-decoration: none; }
 
@@ -295,7 +295,8 @@ h1:focus { outline: none; }
     text-align: center;
 }
 
-/* The playthrough board: one column per state on a wide screen, one tab at a time on a phone. */
+/* The boards (playthroughs and the reading list): one column per state on a wide screen, one tab at a time on a
+   phone. Each column is a list of compact rows with a divider between them. */
 .trove-main:has(.trove-video-board) { max-width: 1500px; }
 .trove-tabs { display: none; }
 .trove-video-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-md); align-items: start; }
@@ -320,25 +321,134 @@ h1:focus { outline: none; }
 }
 .trove-video-column .trove-empty { margin: 0; padding: var(--space-lg) var(--space-sm); text-align: center; border: 1px dashed var(--border-input); border-radius: 8px; }
 
-.trove-video {
+.trove-row-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "body actions";
+    align-items: start;
+    gap: 6px var(--space-sm);
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+.trove-row-item:last-of-type { border-bottom: 0; }
+.trove-row-item p { margin: 0; }
+.trove-row-item.has-thumb { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "thumb body" "thumb actions"; }
+.trove-row-body { grid-area: body; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.trove-row-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.trove-row-item.has-thumb .trove-row-actions { justify-content: flex-start; }
+.trove-row-forward { min-height: 32px; border-color: var(--accent-pink); color: var(--accent-pink); text-decoration: none; }
+.trove-row-forward:hover:not(:disabled) { border-color: var(--accent-pink); background: color-mix(in srgb, var(--accent-pink) 10%, var(--surface-elevated)); }
+
+/* A square button with only a glyph (✕, ⋯), always with an aria-label. */
+.trove-icon-button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary-dark);
+    font: inherit;
+    font-size: var(--type-label-size);
+    line-height: 1;
+    cursor: pointer;
+}
+.trove-icon-button:hover { border-color: var(--border-input); color: var(--text-primary-dark); }
+.trove-icon-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-row-skip:hover { border-color: var(--accent-error); color: var(--accent-error); }
+
+/* The ⋯ menu: a short list under the button, above a clear backdrop that closes it. */
+.trove-menu { position: relative; }
+.trove-menu-button.is-open { border-color: var(--border-input); background: var(--surface-elevated); color: var(--text-primary-dark); }
+.trove-menu-backdrop { position: fixed; inset: 0; z-index: 70; }
+.trove-menu-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 71;
     display: flex;
     flex-direction: column;
-    border-radius: 10px;
+    min-width: 200px;
+    padding: 4px;
     background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
-    overflow: hidden;
-    transition: border-color 120ms ease;
+    border: 1px solid var(--border-input);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--surface-void) 55%, transparent);
 }
-.trove-video:hover, .trove-video:focus-within { border-color: var(--border-input); }
-.trove-video p { margin: 0; }
-.trove-video-thumb { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface-void); }
+.trove-menu-list:focus { outline: none; }
+.trove-menu-item {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary-dark);
+    font: inherit;
+    font-size: var(--type-label-size);
+    text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.trove-menu-item:hover, .trove-menu-item:focus-visible { background: color-mix(in srgb, var(--accent-purple) 10%, transparent); outline: none; }
+.trove-menu-item.is-danger { color: var(--accent-error); }
+.trove-menu-divider { margin: 4px 0; border: 0; border-top: 1px solid var(--border-subtle); }
+
+/* The note after a change, with Undo. */
+.trove-undo {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--space-lg) + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 940;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--space-md));
+    padding: 6px 6px 6px var(--space-md);
+    background: var(--surface-elevated);
+    color: var(--text-primary-dark);
+    border: 1px solid var(--border-input);
+    border-left: 3px solid var(--accent-pink);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--surface-void) 45%, transparent);
+    font-size: var(--type-label-size);
+}
+.trove-undo-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trove-undo-action {
+    flex: none;
+    min-height: 32px;
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: var(--type-label-weight);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+}
+.trove-undo-dismiss { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.8; cursor: pointer; }
+.trove-undo-action:hover, .trove-undo-dismiss:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.trove-undo-action:focus-visible, .trove-undo-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+.trove-video-thumb { grid-area: thumb; position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: var(--surface-void); }
 .trove-video-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 200ms ease; }
-.trove-video:hover .trove-video-thumb img { transform: scale(1.03); }
+.trove-video:hover .trove-video-thumb img { transform: scale(1.04); }
 .trove-video-length {
     position: absolute;
-    right: 6px;
-    bottom: 6px;
-    padding: 1px 5px;
+    right: 4px;
+    bottom: 4px;
+    padding: 0 4px;
     border-radius: 4px;
     background: var(--surface-void);
     color: var(--text-primary-dark);
@@ -346,7 +456,6 @@ h1:focus { outline: none; }
     font-size: var(--type-micro-size);
     font-weight: var(--type-label-weight);
 }
-.trove-video-body { display: flex; flex-direction: column; gap: 6px; padding: var(--space-sm); }
 .trove-video-title {
     color: var(--text-primary-dark);
     text-decoration: none;
@@ -368,22 +477,9 @@ h1:focus { outline: none; }
     color: var(--text-machine);
     white-space: nowrap;
 }
-.trove-video-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); min-height: 28px; }
-.trove-video-watched { color: var(--text-machine); font-size: var(--type-micro-size); white-space: nowrap; }
-.trove-state-select {
-    margin-left: auto;
-    padding: 2px 6px;
-    background: var(--surface-panel);
-    color: var(--text-secondary-dark);
-    border: 1px solid var(--border-input);
-    border-radius: 6px;
-    font: inherit;
-    font-size: var(--type-micro-size);
-    cursor: pointer;
-}
-.trove-state-select:hover { color: var(--text-primary-dark); border-color: var(--accent-blue); }
 
-/* The reading list: the same columns as the playthrough board, with text cards and an add panel above. */
+/* The reading list: the same columns as the playthrough board, with text rows, and the add form behind + Add. */
+.trove-video-watched, .trove-article-read { color: var(--text-machine); font-size: var(--type-micro-size); white-space: nowrap; }
 .trove-main:has(.trove-article-board) { max-width: 1500px; }
 
 .trove-add-panel {
@@ -395,6 +491,7 @@ h1:focus { outline: none; }
     border: 1px solid var(--border-subtle);
     border-radius: 10px;
 }
+.trove-add-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .trove-add-heading { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary-dark); font-family: var(--font-persona); }
 .trove-add-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-sm); }
 .trove-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -419,18 +516,6 @@ h1:focus { outline: none; }
 .trove-add-cora strong { color: var(--text-primary-dark); font-weight: var(--type-label-weight); }
 .trove-add-cora input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent-blue); }
 
-.trove-article {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--space-sm) var(--space-sm) 10px;
-    border-radius: 10px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
-    transition: border-color 120ms ease;
-}
-.trove-article:hover, .trove-article:focus-within { border-color: var(--border-input); }
-.trove-article p { margin: 0; }
 .trove-article-site {
     color: var(--text-machine);
     font-family: var(--font-machine);
@@ -447,59 +532,29 @@ h1:focus { outline: none; }
     line-height: 1.3;
     overflow-wrap: anywhere;
     display: -webkit-box;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
 .trove-article-title:hover { color: var(--accent-blue); }
-.trove-article-summary {
-    color: var(--text-secondary-dark);
-    font-size: var(--type-label-size);
-    line-height: 1.45;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.trove-article-meta { color: var(--text-secondary-dark); font-size: var(--type-micro-size); }
 
-/* Where CORA is with the page: a badge and a line on what it means, with the one action that fits on the right. */
-.trove-article-cora {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    margin-top: 2px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: var(--surface-panel);
-    border: 1px solid var(--border-subtle);
-}
-.trove-article-cora.needs-you { border-color: color-mix(in srgb, var(--accent-blue) 40%, var(--border-subtle)); }
-.trove-cora-status { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 1 1 auto; min-width: 0; }
+/* Where CORA is with the page: a dot and a few words, with CORA's action beside them only when it waits on you. */
+.trove-article-cora { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-sm); font-size: var(--type-micro-size); }
 .trove-cora-badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     color: var(--text-secondary-dark);
     font-size: var(--type-micro-size);
-    font-weight: var(--type-label-weight);
     line-height: 18px;
 }
 .trove-cora-badge::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.trove-cora-badge.is-incora { color: var(--accent-green); }
-.trove-cora-badge.is-queued { color: var(--accent-yellow); }
+.trove-cora-badge.is-incora::before { background: var(--accent-green); }
+.trove-cora-badge.is-queued::before { background: var(--accent-yellow); }
 .trove-cora-badge.is-waiting { color: var(--accent-blue); }
 .trove-cora-badge.is-failed { color: var(--accent-error); }
 .trove-cora-badge.is-notincora::before { background: none; border: 1.5px solid currentColor; width: 7px; height: 7px; }
-.trove-cora-detail { color: var(--text-machine); font-size: var(--type-micro-size); line-height: 1.35; }
-.trove-cora-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: none; }
-
-/* The bottom row: the next step as a button, then the full move list and Remove on the right. */
-.trove-article-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: 2px; min-height: 28px; }
-.trove-article-read { color: var(--text-machine); font-size: var(--type-micro-size); white-space: nowrap; }
-.trove-article-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
-.trove-article-tools .trove-state-select { margin-left: 0; min-height: 28px; max-width: 130px; padding: 0 6px; }
-.trove-article-remove:hover:not(:disabled) { color: var(--accent-error); }
+.trove-cora-open, .trove-article-cora .trove-link-button { font-size: var(--type-micro-size); font-weight: var(--type-label-weight); }
 
 .trove-stars { display: inline-flex; align-items: center; gap: 0; cursor: pointer; user-select: none; touch-action: manipulation; border-radius: 4px; align-self: flex-start; }
 .trove-stars > * { pointer-events: none; }
@@ -661,8 +716,6 @@ h1:focus { outline: none; }
 }
 .trove-external:hover { color: var(--text-primary-dark); background: var(--surface-elevated); }
 .trove-external:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
-.trove-video-footer .trove-external { margin-left: auto; }
-.trove-video-footer .trove-external + .trove-state-select { margin-left: 0; }
 
 /* Below lg the tab strip drops its glyphs: the labels stay, since a glyph alone doesn't say where it goes. */
 @media (max-width: 1023px) {
@@ -717,12 +770,18 @@ h1:focus { outline: none; }
         font: inherit;
         font-size: var(--type-label-size);
     }
-    .trove-tab.is-active { border-color: var(--accent-pink); color: var(--accent-pink); }
+    .trove-tab.is-active { border-color: var(--accent-pink); background: var(--accent-pink); color: var(--surface-void); }
+    .trove-tab.is-active .trove-count { color: inherit; }
+    .trove-column-head { display: none; }
+    .trove-board-lead { display: none; }
+    .trove-page-header { flex-wrap: nowrap; align-items: center; }
+    .trove-page-header .trove-toolbar { flex-wrap: nowrap; }
+    .trove-sync-when, .trove-feeds-link { display: none; }
+    .trove-undo { bottom: calc(72px + env(safe-area-inset-bottom)); }
     .trove-video-board { grid-template-columns: 1fr; }
     .trove-video-column { display: none; max-height: none; overflow: visible; }
     .trove-video-column.is-current { display: flex; }
     .trove-show-ignored { display: none; }
-    .trove-page-header { align-items: flex-start; }
     .trove-add-panel { padding: var(--space-sm); }
     .trove-add-submit { flex: 1 1 100%; }
 }
@@ -761,3 +820,69 @@ h1:focus { outline: none; }
 .trove-offline-text { flex: 1 1 auto; margin: 0; font-size: var(--type-label-size); }
 .trove-offline .trove-button { flex: none; }
 @media (max-width: 767px) { .trove-offline { padding: var(--space-xs) var(--space-sm); } }
+
+/* Home: one shelf per kind, what's in progress first, then what's up next, each scrolling sideways. */
+.trove-shelf { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-xl); }
+.trove-shelf-head { display: flex; align-items: center; gap: var(--space-sm); }
+.trove-shelf-head h2 { margin: 0; font-size: var(--type-subheading-size); }
+.trove-shelf-all { margin-left: auto; color: var(--accent-blue); font-size: var(--type-label-size); text-decoration: none; }
+.trove-shelf-all:hover { text-decoration: underline; }
+.trove-shelf-row {
+    list-style: none;
+    margin: 0;
+    padding: 2px 2px var(--space-sm);
+    display: flex;
+    gap: var(--space-md);
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+}
+.trove-shelf-row > li { flex: none; scroll-snap-align: start; }
+.trove-shelf-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 200px;
+    color: var(--text-primary-dark);
+    text-decoration: none;
+    border-radius: 8px;
+}
+.trove-shelf-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+.trove-shelf-item.is-article {
+    width: 220px;
+    min-height: 112px;
+    padding: var(--space-sm) var(--space-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+}
+.trove-shelf-item.is-article:hover { border-color: var(--border-input); }
+.trove-shelf-thumb { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--surface-void); }
+.trove-shelf-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.2s ease; }
+.trove-shelf-item:hover .trove-shelf-thumb img { transform: scale(1.04); }
+.trove-shelf-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent-pink); }
+.trove-shelf-title {
+    font-size: var(--type-label-size);
+    font-weight: var(--type-label-weight);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.trove-shelf-item:hover .trove-shelf-title { color: var(--accent-blue); }
+.trove-shelf-site { color: var(--text-machine); font-family: var(--font-machine); font-size: var(--type-micro-size); }
+.trove-shelf-meta { color: var(--text-secondary-dark); font-size: var(--type-micro-size); margin-top: auto; }
+.trove-shelf-empty { margin: 0; padding: var(--space-md); text-align: left; border: 1px dashed var(--border-input); border-radius: 8px; }
+.trove-shelf.is-later { padding: var(--space-md); border: 1px dashed var(--border-input); border-radius: 10px; gap: 4px; }
+.trove-shelf.is-later p { margin: 0; color: var(--text-secondary-dark); font-size: var(--type-label-size); }
+.trove-shelf.is-later .trove-shelf-later-title { color: var(--text-primary-dark); font-weight: var(--type-label-weight); }
+@media (max-width: 767px) {
+    .trove-shelf-row { margin: 0 calc(-1 * var(--space-md)); padding-left: var(--space-md); padding-right: var(--space-md); scroll-padding-left: var(--space-md); }
+    .trove-shelf-item { width: 160px; }
+    .trove-shelf-item.is-article { width: 200px; }
+    .trove-icon-button { width: 44px; height: 44px; }
+    .trove-button.trove-row-forward { min-height: 44px; }
+    .trove-menu-item { min-height: 44px; }
+}
+.trove-menu-item.trove-external { justify-content: flex-start; min-height: 36px; padding: 0 var(--space-sm); color: var(--text-primary-dark); font-size: var(--type-label-size); }
+@media (max-width: 767px) { .trove-menu-item.trove-external { min-height: 44px; } }

@@ -1,0 +1,140 @@
+@* One article as a slim row: the site and when, the title (opens it in Trove's reader), and a line on where CORA is
+   with the page, which carries CORA's one action only when that action waits on you. Everything else lives in the ⋯
+   menu: the next step, the other columns, opening it in a new tab, CORA, Skip and, for links you saved, Remove. A feed
+   article is skipped rather than removed, since the feed would bring it back. *@
+
+<article class="trove-row-item trove-article" data-article="@Article.Id">
+    <div class="trove-row-body">
+        <p class="trove-article-site">@string.Join(" · ", Meta())</p>
+        <a class="trove-article-title" href="@ReadHere" title="@Article.Title">@Article.Title</a>
+
+        @if (Article.Cora is { } cora)
+        {
+            <p class="trove-article-cora @(cora.NeedsYou ? "needs-you" : "")" data-cora="@cora.State" title="@cora.Detail">
+                <span class="trove-cora-badge is-@Tone(cora)">@(AddingToCora ? "Sending to CORA…" : cora.Label)</span>
+                @if (!AddingToCora && cora.NeedsYou)
+                {
+                    @if (cora.CanAdd)
+                    {
+                        <button type="button" class="trove-link-button trove-cora-add" @onclick="() => OnAddToCora.InvokeAsync(Article)"
+                                aria-label="@($"{AddLabel(cora)}: {Article.Title}")">@AddLabel(cora)</button>
+                    }
+                    else if (CoraLinks.For(cora) is { } href)
+                    {
+                        <a class="trove-cora-open" href="@href" aria-label="@($"{OpenLabel(cora)}: {Article.Title}")">@OpenLabel(cora)</a>
+                    }
+                }
+            </p>
+        }
+        @if (Article.State == ReadState.Done && Article.ReadOn is { } readOn)
+        {
+            <p class="trove-article-read">@($"Read {VideoFormat.Day(readOn)}")</p>
+        }
+    </div>
+    <div class="trove-row-actions">
+        <RowMenu Label="@($"More for {Article.Title}")">
+            @if (Article.State.Forward() is { } forward)
+            {
+                @if (forward.To == ReadState.Reading)
+                {
+                    @* Opening it in the reader moves it to In progress, with an undo there. *@
+                    <a role="menuitem" class="trove-menu-item trove-article-forward" href="@ReadHere">Start reading</a>
+                }
+                else
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-article-forward" @onclick="() => OnMove.InvokeAsync((Article, forward.To))">@forward.Label</button>
+                }
+            }
+            @foreach (var state in OtherMoves)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Article, state))">@($"Move to {state.Label()}")</button>
+            }
+            <a role="menuitem" class="trove-menu-item trove-external" href="@Article.Url" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a>
+            @if (Article.Cora is { } cora && !AddingToCora)
+            {
+                @if (cora.CanAdd)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-cora-add-menu" @onclick="() => OnAddToCora.InvokeAsync(Article)">@AddLabel(cora)</button>
+                    @if (cora.Action == CoraAction.Retry && cora.ChangesetId is { } failedId)
+                    {
+                        @* Where CORA says why it couldn't read the page. *@
+                        <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@CoraLinks.Changeset(failedId)">View in CORA</a>
+                    }
+                }
+                @if (CoraLinks.For(cora) is { } href)
+                {
+                    <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@href">@OpenLabel(cora)</a>
+                }
+            }
+            <hr class="trove-menu-divider" />
+            @if (Article.State != ReadState.Ignored)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-article-ignore" @onclick="() => OnMove.InvokeAsync((Article, ReadState.Ignored))">Skip</button>
+            }
+            @if (Article.CanRemove)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item is-danger trove-article-remove" @onclick="() => OnRemove.InvokeAsync(Article)">Remove</button>
+            }
+        </RowMenu>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Article Article { get; set; } = default!;
+
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+    [Parameter] public EventCallback<(Article Article, ReadState State)> OnMove { get; set; }
+
+    [Parameter] public EventCallback<Article> OnRemove { get; set; }
+
+    [Parameter] public EventCallback<Article> OnAddToCora { get; set; }
+
+    /// <summary>CORA is reading this one's page now; the row says so and its CORA actions wait.</summary>
+    [Parameter] public bool AddingToCora { get; set; }
+
+    private string ReadHere => "library/articles/read/" + Uri.EscapeDataString(Article.Id);
+
+    // The columns the menu offers besides the next step and Skip, which have their own items.
+    private IEnumerable<ReadState> OtherMoves => ReadStates.Columns.Where(s => s != Article.State && s != Article.State.Forward()?.To);
+
+    private static string AddLabel(CoraKnowledge cora) => cora.Action == CoraAction.Retry ? "Send to CORA again" : "Add to CORA";
+
+    private static string OpenLabel(CoraKnowledge cora) => cora.Action switch
+    {
+        CoraAction.CheckText => "Check text",
+        CoraAction.Review => "Review in CORA",
+        _ => "View in CORA",
+    };
+
+    // The dot's colour: green when it's in, blue when it waits on you, amber while CORA works, red when it failed.
+    private static string Tone(CoraKnowledge cora) => cora switch
+    {
+        { State: KnowledgeState.InCora } => "incora",
+        { State: KnowledgeState.Failed } => "failed",
+        { NeedsYou: true } => "waiting",
+        { State: KnowledgeState.Queued } => "queued",
+        _ => "notincora",
+    };
+
+    private IEnumerable<string> Meta()
+    {
+        yield return Article.Site;
+
+        if (Article.Source == ArticleSource.Feed && !string.IsNullOrWhiteSpace(Article.SourceName))
+        {
+            yield return Article.SourceName;
+        }
+
+        // A personal blog's feed is usually named for its author; say the name once.
+        if (!string.IsNullOrWhiteSpace(Article.Author)
+            && !(Article.Source == ArticleSource.Feed && string.Equals(Article.Author, Article.SourceName, StringComparison.OrdinalIgnoreCase)))
+        {
+            yield return Article.Author;
+        }
+
+        yield return Article.PublishedAt is { } published
+            ? VideoFormat.Ago(published, Now)
+            : $"Saved {VideoFormat.Ago(Article.AddedAt, Now)}";
+    }
+}

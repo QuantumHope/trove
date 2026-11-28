@@ -1,21 +1,208 @@
 @page "/"
+@implements IAsyncDisposable
+@inject IPlaythroughLibrary Playthroughs
+@inject IArticleLibrary Articles
+@inject IJSRuntime JS
+@using System.Text.Json
+
+@* Home is a shelf per kind of thing, each holding what's in progress and then what's up next, so tonight's pick is one
+   tap away. Each shelf loads on its own: one that can't reach CORA says so without hiding the other. Kinds that
+   aren't set up yet share one line pointing at Sources. *@
 
 <PageTitle>Trove</PageTitle>
 
 <h1>Home</h1>
-<p class="trove-lead">What you're in the middle of and what's up next, across books, video, movies and TV, games and articles.</p>
+<p class="trove-lead">What you're in the middle of, then what's up next.</p>
 
-<section class="trove-grid">
-    <div class="trove-card">
-        <h2>In progress</h2>
-        <p class="trove-empty">Nothing in progress yet. Items you start will show here with their progress.</p>
+<section class="trove-shelf" aria-labelledby="shelf-playthroughs">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-playthroughs">Playthroughs @if (videos is { Count: > 0 }) {<span class="trove-count-pill">@videos.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/youtube">See all</a>
     </div>
-    <div class="trove-card">
-        <h2>Up next</h2>
-        <p class="trove-empty">Your up next list is empty. Move things here from your wishlist or library.</p>
-    </div>
-    <div class="trove-card">
-        <h2>This year's goals</h2>
-        <p class="trove-empty">No goals set for @DateTime.Today.Year yet. <a href="goals">Set one in Goals</a>.</p>
-    </div>
+    @if (videoError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your playthroughs didn't load. @videoError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadVideosAsync">Try again</button>
+        </div>
+    }
+    else if (videos is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (videos.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/youtube">Sort new videos</a> to fill this shelf.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var video in videos)
+            {
+                var game = VideoTitle.Split(video.Title).Game;
+                <li @key="video.VideoId">
+                    <a class="trove-shelf-item is-video" href="@("library/youtube/watch/" + Uri.EscapeDataString(video.VideoId))" data-video="@video.VideoId">
+                        <span class="trove-shelf-thumb">
+                            <img src="@video.ThumbnailUrl" alt="" loading="lazy" />
+                            @if (Progress(video) is { } percent)
+                            {
+                                <span class="trove-shelf-progress" style="width: @percent%" aria-hidden="true"></span>
+                            }
+                        </span>
+                        <span class="trove-shelf-title">@game</span>
+                        <span class="trove-shelf-meta">@VideoLine(video)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
 </section>
+
+<section class="trove-shelf" aria-labelledby="shelf-articles">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-articles">Reading list @if (articles is { Count: > 0 }) {<span class="trove-count-pill">@articles.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/articles">See all</a>
+    </div>
+    @if (articleError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your reading list didn't load. @articleError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadArticlesAsync">Try again</button>
+        </div>
+    }
+    else if (articles is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (articles.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/articles">Save a link</a> to read later.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var article in articles)
+            {
+                <li @key="article.Id">
+                    <a class="trove-shelf-item is-article" href="@("library/articles/read/" + Uri.EscapeDataString(article.Id))" data-article="@article.Id">
+                        <span class="trove-shelf-site">@article.Site</span>
+                        <span class="trove-shelf-title">@article.Title</span>
+                        <span class="trove-shelf-meta">@article.State.Label()</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="trove-shelf is-later" aria-labelledby="shelf-later">
+    <h2 id="shelf-later" class="trove-shelf-later-title">Books, movies and TV, games</h2>
+    <p>These shelves fill in as each source is set up. <a href="sources">See sources</a></p>
+</section>
+
+@code {
+    private List<Playthrough>? videos;
+    private List<Article>? articles;
+    private string? videoError;
+    private string? articleError;
+    private readonly Dictionary<string, int> resume = [];
+    private bool readResume;
+    private IJSObjectReference? player;
+
+    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync());
+
+    private async Task LoadVideosAsync()
+    {
+        videoError = null;
+        try
+        {
+            var board = await Playthroughs.GetBoardAsync();
+            videos = Shelf(board.Videos, v => v.State, WatchState.InProgress, WatchState.WatchNext);
+            readResume = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            videoError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            videoError = Unreadable;
+        }
+    }
+
+    private async Task LoadArticlesAsync()
+    {
+        articleError = null;
+        try
+        {
+            var board = await Articles.GetBoardAsync();
+            articles = Shelf(board.Articles, a => a.State, ReadState.Reading, ReadState.ReadNext);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            articleError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            articleError = Unreadable;
+        }
+    }
+
+    private const string Unreadable = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    // In progress first, then up next, each in the board's own order (newest first).
+    private static List<T> Shelf<T, TState>(IEnumerable<T> items, Func<T, TState> state, TState first, TState second)
+        where TState : struct, Enum =>
+        [.. items.Where(i => state(i).Equals(first)), .. items.Where(i => state(i).Equals(second))];
+
+    // Where each video in progress was left, which the player keeps in this browser.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!readResume || videos is null)
+        {
+            return;
+        }
+
+        readResume = false;
+        try
+        {
+            player ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
+            foreach (var video in videos.Where(v => v.State == WatchState.InProgress))
+            {
+                resume[video.VideoId] = await player.InvokeAsync<int>("resumeAt", video.VideoId);
+            }
+
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
+        {
+            // Without the saved point the shelf still shows the video; only the resume time is missing.
+        }
+    }
+
+    private int? Progress(Playthrough video) =>
+        resume.TryGetValue(video.VideoId, out var seconds) && seconds > 0 && video.Duration.TotalSeconds > 0
+            ? Math.Clamp((int)Math.Round(seconds * 100 / video.Duration.TotalSeconds), 1, 100)
+            : null;
+
+    private string VideoLine(Playthrough video) =>
+        video.State == WatchState.InProgress
+            ? resume.TryGetValue(video.VideoId, out var seconds) && seconds > 0
+                ? $"Resume at {VideoFormat.Length(TimeSpan.FromSeconds(seconds))}"
+                : $"In progress · {VideoFormat.Length(video.Duration)}"
+            : $"Up next · {VideoFormat.Length(video.Duration)}";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (player is not null)
+        {
+            try
+            {
+                await player.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

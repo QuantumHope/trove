@@ -15,19 +15,33 @@ public enum WatchState
 
 public static class WatchStates
 {
-    /// <summary>The board's columns, in order. Ignored videos are kept out of the way.</summary>
+    /// <summary>The board's columns, in order. Skipped videos (<see cref="WatchState.Ignored"/>) are kept out of the way.</summary>
     public static IReadOnlyList<WatchState> Columns { get; } = [WatchState.New, WatchState.WatchNext, WatchState.InProgress, WatchState.Done];
 
     public static IReadOnlyList<WatchState> All { get; } = [.. Columns, WatchState.Ignored];
 
+    /// <summary>
+    /// The words people see. Every kind in Trove uses the same five (New, Up next, In progress, Done, Skipped); the
+    /// names on the wire stay as they were, so CORA's module and older apps keep working.
+    /// </summary>
     public static string Label(this WatchState state) => state switch
     {
         WatchState.New => "New",
-        WatchState.WatchNext => "Watch next",
+        WatchState.WatchNext => "Up next",
         WatchState.InProgress => "In progress",
         WatchState.Done => "Done",
-        WatchState.Ignored => "Ignored",
+        WatchState.Ignored => "Skipped",
         _ => state.ToString(),
+    };
+
+    /// <summary>A row's one-tap move: the next step along the list, or null when it's finished.</summary>
+    public static (WatchState To, string Label)? Forward(this WatchState state) => state switch
+    {
+        WatchState.New => (WatchState.WatchNext, "Up next"),
+        WatchState.WatchNext => (WatchState.InProgress, "Start"),
+        WatchState.InProgress => (WatchState.Done, "Mark done"),
+        WatchState.Ignored => (WatchState.New, "Restore"),
+        _ => null,
     };
 
     /// <summary>A rating can be given or changed only once you've started watching.</summary>
