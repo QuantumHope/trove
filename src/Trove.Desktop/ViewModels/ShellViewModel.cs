@@ -44,6 +44,7 @@ public sealed class ShellViewModel : ReactiveObject
     private readonly ICoraProbe probe;
     private DesktopPreferences preferences;
     private ShellScreen screen = ShellScreen.Starting;
+    private bool connectOverTrove;
     private string addressText = "";
     private string? connectProblem;
     private bool isChecking;
@@ -67,6 +68,12 @@ public sealed class ShellViewModel : ReactiveObject
     }
 
     public string Version { get; }
+
+    /// <summary>
+    /// True when Trove comes back on screen with the web view's page left as it was (cancelling Change CORA address),
+    /// so the window shouldn't load <see cref="TrovePage"/> again.
+    /// </summary>
+    public bool KeepsPage { get; private set; }
 
     public ShellScreen Screen
     {
@@ -233,11 +240,22 @@ public sealed class ShellViewModel : ReactiveObject
 
     private void Cancel()
     {
-        if (preferences.CoraAddress is { } origin)
+        if (preferences.CoraAddress is not { } origin)
         {
-            AddressText = origin;
-            OpenTrove(origin);
+            return;
         }
+
+        AddressText = origin;
+        if (connectOverTrove)
+        {
+            // The web view still holds Trove where the user left it (Settings), so show it again as it is.
+            connectOverTrove = false;
+            KeepsPage = true;
+            Screen = ShellScreen.Trove;
+            return;
+        }
+
+        OpenTrove(origin);
     }
 
     private void ShowConnect()
@@ -250,6 +268,8 @@ public sealed class ShellViewModel : ReactiveObject
 
     private void OpenTrove(string origin)
     {
+        connectOverTrove = false;
+        KeepsPage = false;
         TrovePage = CoraAddress.TrovePage(origin);
         Screen = ShellScreen.Trove;
     }
@@ -264,19 +284,27 @@ public sealed class ShellViewModel : ReactiveObject
     /// <summary>The web view is about to load a page: let it load, or stop it because the window handles it.</summary>
     public NavigationChoice OnNavigating(Uri? uri)
     {
-        if (ShellRoutes.IsChangeAddress(uri))
+        if (preferences.CoraAddress is not { } origin)
         {
+            return NavigationChoice.Load;
+        }
+
+        if (ShellRoutes.IsChangeAddress(uri, origin))
+        {
+            connectOverTrove = Screen == ShellScreen.Trove;
             ShowConnect();
             return NavigationChoice.ShowConnect;
         }
 
-        return preferences.CoraAddress is { } origin && ShellRoutes.IsCoraPage(uri, origin)
-            ? NavigationChoice.OpenInBrowser
-            : NavigationChoice.Load;
+        return ShellRoutes.IsCoraPage(uri, origin) ? NavigationChoice.OpenInBrowser : NavigationChoice.Load;
     }
 
-    /// <summary>A load finished. Trove loading means a saved copy exists from now on; Trove failing to load, offline.</summary>
-    public async Task OnNavigatedAsync(Uri? uri, bool succeeded)
+    /// <summary>
+    /// A load finished. Trove failing to load means offline. Trove loading under its service worker means a saved copy
+    /// exists from now on. The first load of all isn't under it (the page registers it after starting), so nothing
+    /// from that load is saved yet, and the window waits for a load that is.
+    /// </summary>
+    public async Task OnNavigatedAsync(Uri? uri, bool succeeded, bool savedForOffline)
     {
         if (preferences.CoraAddress is not { } origin || !ShellRoutes.IsTrove(uri, origin) || Screen != ShellScreen.Trove)
         {
@@ -285,7 +313,7 @@ public sealed class ShellViewModel : ReactiveObject
 
         if (succeeded)
         {
-            if (!preferences.OpenedTrove)
+            if (savedForOffline && !preferences.OpenedTrove)
             {
                 preferences = preferences with { OpenedTrove = true };
                 await SaveAsync();

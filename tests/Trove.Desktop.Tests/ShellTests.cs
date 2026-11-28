@@ -126,9 +126,33 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: true);
+        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: true, savedForOffline: true);
 
         Assert.True(temp.Settings.Load().OpenedTrove);
+    });
+
+    [Fact]
+    public Task The_first_load_before_trove_saves_anything_isnt_a_saved_copy() => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora));
+        var shell = Shell();
+        await shell.StartAsync();
+
+        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: true, savedForOffline: false);
+
+        Assert.False(temp.Settings.Load().OpenedTrove);
+    });
+
+    [Fact]
+    public Task Coras_sign_in_happens_in_the_window() => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+
+        Assert.Equal(NavigationChoice.Load, shell.OnNavigating(new Uri(Cora + "/signin?returnUrl=%2Ftrove%2F")));
+        Assert.Equal(NavigationChoice.Load, shell.OnNavigating(new Uri(Cora + "/signin-oidc")));
+        Assert.Equal(NavigationChoice.Load, shell.OnNavigating(new Uri("https://accounts.google.com/o/oauth2/v2/auth")));
     });
 
     [Fact]
@@ -138,7 +162,7 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false);
+        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false, savedForOffline: false);
 
         Assert.Equal(ShellScreen.Offline, shell.Screen);
     });
@@ -150,7 +174,7 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        await shell.OnNavigatedAsync(new Uri("https://blog.example.com/post"), succeeded: false);
+        await shell.OnNavigatedAsync(new Uri("https://blog.example.com/post"), succeeded: false, savedForOffline: false);
 
         Assert.Equal(ShellScreen.Trove, shell.Screen);
     });
@@ -173,6 +197,22 @@ public sealed class ShellTests : IDisposable
         await shell.CancelCommand.Execute();
 
         Assert.Equal(ShellScreen.Trove, shell.Screen);
+        Assert.True(shell.KeepsPage);
+    });
+
+    [Fact]
+    public Task Cancel_after_offline_loads_trove_again() => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+        await shell.OnNavigatedAsync(new Uri(Cora + "/trove/"), succeeded: false, savedForOffline: false);
+
+        await shell.ChangeAddressCommand.Execute();
+        await shell.CancelCommand.Execute();
+
+        Assert.Equal(ShellScreen.Trove, shell.Screen);
+        Assert.False(shell.KeepsPage);
     });
 
     [Theory]

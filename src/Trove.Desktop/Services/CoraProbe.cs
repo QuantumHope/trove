@@ -12,7 +12,7 @@ public enum ProbeResult
     /// <summary>Something answered, but not with Trove (the module is off, or it isn't CORA).</summary>
     NoTrove,
 
-    /// <summary>Nothing answered in time.</summary>
+    /// <summary>Nothing answered in time, or only the proxy in front of CORA did.</summary>
     Unreachable,
 }
 
@@ -36,6 +36,12 @@ public sealed class CoraProbe(HttpClient http) : ICoraProbe
         try
         {
             using var response = await http.GetAsync(new Uri(CoraAddress.TrovePage(origin), "manifest.webmanifest"), timeout.Token);
+            if ((int)response.StatusCode is 502 or 503 or 504)
+            {
+                // The proxy in front of CORA (tailscale serve) answers, but CORA behind it doesn't.
+                return ProbeResult.Unreachable;
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 return ProbeResult.NoTrove;
@@ -43,7 +49,8 @@ public sealed class CoraProbe(HttpClient http) : ICoraProbe
 
             var manifest = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
             return manifest.ValueKind == JsonValueKind.Object
-                   && manifest.TryGetProperty("name", out var name) && name.GetString() == "Trove"
+                   && manifest.TryGetProperty("name", out var name)
+                   && name.ValueKind == JsonValueKind.String && name.GetString() == "Trove"
                 ? ProbeResult.Ready
                 : ProbeResult.NoTrove;
         }

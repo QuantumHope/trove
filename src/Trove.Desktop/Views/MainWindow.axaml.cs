@@ -18,6 +18,9 @@ public sealed partial class MainWindow : Window
     /// <summary>Reads Trove's theme choice; "" when the page isn't Trove.</summary>
     private const string ThemeScript = "(window.trove && window.trove.theme) ? window.trove.theme.get() : ''";
 
+    /// <summary>"yes" when Trove's service worker served this load, so the pages it saves are there offline.</summary>
+    private const string SavedScript = "(navigator.serviceWorker && navigator.serviceWorker.controller) ? 'yes' : ''";
+
     private readonly TroveHome home;
     private NativeWebView? webView;
     private bool adapterReady;
@@ -55,7 +58,7 @@ public sealed partial class MainWindow : Window
 
         switch (e.PropertyName)
         {
-            case nameof(ShellViewModel.Screen) when shell.ShowsTrove:
+            case nameof(ShellViewModel.Screen) when shell.ShowsTrove && !shell.KeepsPage:
             case nameof(ShellViewModel.TrovePage) when shell.ShowsTrove:
                 ShowTrove(shell.TrovePage);
                 break;
@@ -123,12 +126,18 @@ public sealed partial class MainWindow : Window
 
         view.AdapterCreated += (_, _) =>
         {
-            view.UserAgent = ShellRoutes.WithToken(view.UserAgent, version);
+            // Where the engine reports no user agent yet, Gtk and WebKit on macOS carry the token from
+            // ApplicationNameForUserAgent above.
+            if (ShellRoutes.WithToken(view.UserAgent, version) is { } agent)
+            {
+                view.UserAgent = agent;
+            }
+
             adapterReady = true;
             ShowTrove(Shell?.TrovePage);
         };
 
-        view.NavigationStarted += async (_, e) =>
+        view.NavigationStarted += (_, e) =>
         {
             switch (Shell?.OnNavigating(e.Request))
             {
@@ -137,7 +146,7 @@ public sealed partial class MainWindow : Window
                     break;
                 case NavigationChoice.OpenInBrowser:
                     e.Cancel = true;
-                    await Launcher.LaunchUriAsync(e.Request!);
+                    OpenInBrowser(e.Request);
                     break;
             }
         };
@@ -149,31 +158,54 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            await shell.OnNavigatedAsync(e.Request, e.IsSuccess);
-            if (e.IsSuccess)
+            // An async void handler: anything that escaped it would close the app.
+            try
             {
-                await shell.OnThemeReportedAsync(await ReadThemeAsync(view));
+                var saved = e.IsSuccess && await ReadScriptAsync(view, SavedScript) == "yes";
+                await shell.OnNavigatedAsync(e.Request, e.IsSuccess, saved);
+                if (e.IsSuccess)
+                {
+                    await shell.OnThemeReportedAsync(await ReadScriptAsync(view, ThemeScript));
+                }
+            }
+            catch (Exception)
+            {
+                // A page that moved on mid-script, or a settings file that couldn't be written: the next load tries again.
             }
         };
 
         // Links that open a new tab (YouTube, the original article) go to the computer's own browser.
-        view.NewWindowRequested += async (_, e) =>
+        view.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
-            if (e.Request is { Scheme: "https" or "http" } link)
-            {
-                await Launcher.LaunchUriAsync(link);
-            }
+            OpenInBrowser(e.Request);
         };
 
         return view;
     }
 
-    private static async Task<string?> ReadThemeAsync(NativeWebView view)
+    private async void OpenInBrowser(Uri? link)
+    {
+        if (link is not { Scheme: "https" or "http" })
+        {
+            return;
+        }
+
+        try
+        {
+            await Launcher.LaunchUriAsync(link);
+        }
+        catch (Exception)
+        {
+            // No browser could take it. Nothing in the window depends on it.
+        }
+    }
+
+    private static async Task<string?> ReadScriptAsync(NativeWebView view, string script)
     {
         try
         {
-            var raw = await view.InvokeScript(ThemeScript);
+            var raw = await view.InvokeScript(script);
             if (string.IsNullOrWhiteSpace(raw))
             {
                 return null;
@@ -182,8 +214,9 @@ public sealed partial class MainWindow : Window
             // Some engines hand back the value JSON-encoded ("\"dark\""), others as it is.
             return raw.TrimStart().StartsWith('"') ? JsonSerializer.Deserialize<string>(raw) : raw;
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        catch (Exception)
         {
+            // JSON the engine encoded oddly, or a page that navigated away while the script ran.
             return null;
         }
     }

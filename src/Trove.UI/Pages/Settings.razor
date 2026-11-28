@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject ITroveSetup Setup
 @inject DesktopShell Shell
+@inject NavigationManager Navigation
 
 <PageTitle>Settings · Trove</PageTitle>
 
@@ -16,7 +17,8 @@
             the last board it saved.
         </p>
         <div class="trove-setup-actions">
-            <a class="trove-button" href="@DesktopShell.ChangeAddressPath">Change CORA address…</a>
+            @* A full page load, not Blazor's in-page navigation: only a real load reaches the window, which catches it. *@
+            <button type="button" class="trove-button" @onclick="ChangeAddress">Change CORA address…</button>
         </div>
         <p class="trove-settings-source">Trove desktop @window.Version</p>
     </section>
@@ -79,6 +81,8 @@
     private string? error;
     private bool askingAddress;
     private DesktopInfo? desktop;
+
+    private void ChangeAddress() => Navigation.NavigateTo(DesktopShell.ChangeAddressPath, forceLoad: true);
 
     protected override async Task OnInitializedAsync()
     {

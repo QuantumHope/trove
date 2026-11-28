@@ -1,4 +1,5 @@
 using System.Net;
+using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Trove.Core.Setup;
@@ -129,7 +130,10 @@ public sealed class ConnectionTests : BunitContext
         var page = Render<Settings>();
 
         page.WaitForAssertion(() => Assert.Contains("https://cora.example.ts.net", page.Find("#window-heading").ParentElement!.TextContent));
-        Assert.Equal(DesktopShell.ChangeAddressPath, page.Find("a[href='desktop/change-cora-address']").GetAttribute("href"));
+        page.FindAll("button").Single(b => b.TextContent == "Change CORA address…").Click();
+        var load = Assert.Single(Services.GetRequiredService<BunitNavigationManager>().History);
+        Assert.Equal(DesktopShell.ChangeAddressPath, load.Uri);
+        Assert.True(load.Options.ForceLoad);
     }
 
     [Fact]

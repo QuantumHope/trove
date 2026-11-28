@@ -38,8 +38,9 @@ public sealed class AddressTests
     [InlineData("https://cora.example.ts.net/trove/desktop/change-cora-address/", true)]
     [InlineData("https://cora.example.ts.net/trove/settings", false)]
     [InlineData("https://www.youtube.com/embed/abc", false)]
+    [InlineData("https://other.example.com/trove/desktop/change-cora-address", false)]
     public void The_change_address_link_is_the_windows_own(string uri, bool caught) =>
-        Assert.Equal(caught, ShellRoutes.IsChangeAddress(new Uri(uri)));
+        Assert.Equal(caught, ShellRoutes.IsChangeAddress(new Uri(uri), "https://cora.example.ts.net"));
 
     [Theory]
     [InlineData("https://cora.example.ts.net/admin/modules", true)]
@@ -48,21 +49,27 @@ public sealed class AddressTests
     [InlineData("https://CORA.example.ts.net/Trove/read/1", false)]
     [InlineData("https://other.example.ts.net/admin/modules", false)]
     [InlineData("http://cora.example.ts.net/admin/modules", false)]
+    [InlineData("https://cora.example.ts.net/signin?returnUrl=%2Ftrove%2F", false)]
+    [InlineData("https://cora.example.ts.net/signin-oidc", false)]
+    [InlineData("https://cora.example.ts.net/signout", false)]
+    [InlineData("https://cora.example.ts.net/auth/error?error=denied", false)]
+    [InlineData("https://cora.example.ts.net/signinsomething", true)]
     public void Coras_own_pages_are_everything_on_cora_outside_trove(string uri, bool cora) =>
         Assert.Equal(cora, ShellRoutes.IsCoraPage(new Uri(uri), "https://cora.example.ts.net"));
 
     [Fact]
     public void The_path_matches_trove_ui_s_link()
     {
-        // Trove.UI's Settings links to "desktop/change-cora-address" under the app's /trove/ base.
+        // Trove.UI's Settings loads "desktop/change-cora-address" under the app's /trove/ base.
         Assert.Equal("/trove/desktop/change-cora-address", ShellRoutes.ChangeAddress);
     }
 
     [Theory]
     [InlineData("Mozilla/5.0 (X11) AppleWebKit/605", "Mozilla/5.0 (X11) AppleWebKit/605 TroveDesktop/0.1.0")]
     [InlineData("Mozilla/5.0 TroveDesktop/0.1.0", "Mozilla/5.0 TroveDesktop/0.1.0")]
-    [InlineData(null, "TroveDesktop/0.1.0")]
-    public void The_user_agent_gets_the_token_once(string? agent, string expected) =>
+    [InlineData(null, null)]
+    [InlineData("  ", null)]
+    public void The_user_agent_gets_the_token_once(string? agent, string? expected) =>
         Assert.Equal(expected, ShellRoutes.WithToken(agent, "0.1.0"));
 
     [Fact]
