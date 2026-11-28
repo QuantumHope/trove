@@ -1,0 +1,80 @@
+using Microsoft.Extensions.DependencyInjection;
+using Trove.Core.Articles;
+using Trove.Core.Playthroughs;
+using Trove.UI.Pages;
+
+namespace Trove.Tests;
+
+public sealed class HomeTests : BunitContext
+{
+    private readonly PlaythroughBoardTests.FakeLibrary videos = new();
+    private readonly ArticleBoardTests.FakeLibrary articles = new();
+
+    public HomeTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<IPlaythroughLibrary>(videos);
+        Services.AddSingleton<IArticleLibrary>(articles);
+    }
+
+    [Fact]
+    public void Each_shelf_shows_what_is_under_way_and_up_next()
+    {
+        videos.Start("a", WatchState.InProgress, null);
+        var page = Render<Home>();
+
+        var video = page.Find("[data-video=a]");
+        Assert.Equal("library/youtube/watch/a", video.GetAttribute("href"));
+        Assert.Contains("In progress", video.TextContent, StringComparison.Ordinal);
+
+        // The saved link is Up next; the new feed post isn't on the shelf until it's sorted.
+        Assert.Equal("library/articles/read/saved", page.Find("[data-article=saved]").GetAttribute("href"));
+        Assert.Contains("Up next", page.Find("[data-article=saved]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("[data-article=feed]"));
+    }
+
+    [Fact]
+    public void A_shelf_with_nothing_on_it_says_how_to_fill_it()
+    {
+        var page = Render<Home>();
+
+        Assert.Empty(page.FindAll("[data-video]"));
+        var empty = page.Find(".trove-shelf-empty");
+        Assert.Contains("Sort new videos to fill this shelf", empty.TextContent, StringComparison.Ordinal);
+        Assert.Equal("library/youtube", empty.QuerySelector("a")!.GetAttribute("href"));
+    }
+
+    [Fact]
+    public void One_shelf_failing_leaves_the_other()
+    {
+        videos.LoadFailure = "The Trove module is turned off in CORA (Admin → Modules).";
+        var page = Render<Home>();
+
+        Assert.Contains("turned off in CORA", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.NotNull(page.Find("[data-article=saved]"));
+    }
+}
+
+public sealed class StatusWordTests
+{
+    [Fact]
+    public void Both_kinds_use_the_same_five_words()
+    {
+        Assert.Equal(["New", "Up next", "In progress", "Done", "Skipped"],
+            [WatchState.New.Label(), WatchState.WatchNext.Label(), WatchState.InProgress.Label(), WatchState.Done.Label(), WatchState.Ignored.Label()]);
+        Assert.Equal(["New", "Up next", "In progress", "Done", "Skipped"],
+            [ReadState.New.Label(), ReadState.ReadNext.Label(), ReadState.Reading.Label(), ReadState.Done.Label(), ReadState.Ignored.Label()]);
+    }
+
+    [Fact]
+    public void The_next_step_moves_one_column_on_and_done_has_none()
+    {
+        Assert.Equal((WatchState.WatchNext, "Up next"), WatchState.New.Forward());
+        Assert.Equal((WatchState.InProgress, "Start"), WatchState.WatchNext.Forward());
+        Assert.Equal((WatchState.Done, "Mark done"), WatchState.InProgress.Forward());
+        Assert.Equal((WatchState.New, "Restore"), WatchState.Ignored.Forward());
+        Assert.Null(WatchState.Done.Forward());
+        Assert.Equal((ReadState.ReadNext, "Up next"), ReadState.New.Forward());
+        Assert.Null(ReadState.Done.Forward());
+    }
+}

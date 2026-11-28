@@ -43,7 +43,7 @@ public sealed class ReaderTests : BunitContext
         var page = Open("saved");
 
         Assert.Equal(("saved", ReadState.Reading), (library.Moves[0].Id, library.Moves[0].Request.State));
-        Assert.Contains("Moved to Reading", page.Find(".trove-viewer-moved").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Moved to In progress", page.Find(".trove-viewer-moved").TextContent, StringComparison.Ordinal);
 
         page.Find(".trove-viewer-moved button").Click();
 

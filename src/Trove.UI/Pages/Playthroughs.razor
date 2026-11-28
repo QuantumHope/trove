@@ -24,7 +24,7 @@
 <header class="trove-page-header">
     <div class="trove-page-heading">
         <h1>Full playthroughs</h1>
-        <p class="trove-lead">
+        <p class="trove-lead trove-board-lead">
             Complete games from
             @for (var i = 0; i < Board.Sync.Channels.Count; i++)
             {
@@ -36,8 +36,8 @@
     <div class="trove-toolbar">
         <span class="trove-sync-when">@SyncLine</span>
         <button type="button" class="trove-button" disabled="@(syncing || !Board.Sync.HasApiKey)" @onclick="SyncAsync">@(syncing ? "Syncing…" : "Sync now")</button>
-        <button type="button" class="trove-button is-quiet trove-show-ignored" aria-pressed="@(showIgnored ? "true" : "false")" @onclick="() => showIgnored = !showIgnored">
-            Ignored <span class="trove-count">@Count(WatchState.Ignored)</span>
+        <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showIgnored ? "true" : "false")" @onclick="() => showIgnored = !showIgnored">
+            @(showIgnored ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(WatchState.Ignored)</span>
         </button>
     </div>
 </header>
@@ -78,7 +78,7 @@ else if (Board.Sync.LastError is { } error)
             <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
             @foreach (var video in Board.Videos.Where(v => v.State == state).OrderBy(v => Order(v)))
             {
-                <PlaythroughCard @key="video.VideoId" Video="video" Now="now" ShowChannel="@(Board.Sync.Channels.Count > 1)" OnMove="MoveAsync" OnRate="RateAsync" />
+                <PlaythroughRow @key="video.VideoId" Video="video" Now="now" ShowChannel="@(Board.Sync.Channels.Count > 1)" OnMove="MoveAsync" OnRate="RateAsync" />
             }
             @if (Count(state) == 0)
             {
@@ -87,6 +87,8 @@ else if (Board.Sync.LastError is { } error)
         </div>
     }
 </section>
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
 
 @if (rating is { } pending)
 {
@@ -100,6 +102,7 @@ else if (Board.Sync.LastError is { } error)
     private string? loadError;
     private WatchState tab = WatchState.New;
     private Playthrough? rating;
+    private Notice? notice;
     private DateTimeOffset now;
 
     private PlaythroughBoard? Board;
@@ -143,7 +146,7 @@ else if (Board.Sync.LastError is { } error)
         WatchState.WatchNext => "Line up what to watch next.",
         WatchState.InProgress => "Nothing in progress.",
         WatchState.Done => "Finished videos land here.",
-        _ => "Nothing ignored.",
+        _ => "Nothing skipped.",
     };
 
     private async Task MoveAsync((Playthrough Video, WatchState State) move)
@@ -154,29 +157,56 @@ else if (Board.Sync.LastError is { } error)
             return;
         }
 
-        await SaveAsync(() => Library.MoveAsync(move.Video.VideoId, new MoveRequest(move.State, null, Today)));
+        await MovedAsync(move.Video, () => Library.MoveAsync(move.Video.VideoId, new MoveRequest(move.State, null, Today)));
     }
 
     private async Task FinishDoneAsync(Playthrough video, decimal? stars)
     {
         rating = null;
-        await SaveAsync(() => Library.MoveAsync(video.VideoId, new MoveRequest(WatchState.Done, stars, Today)));
+        await MovedAsync(video, () => Library.MoveAsync(video.VideoId, new MoveRequest(WatchState.Done, stars, Today)));
+    }
+
+    // A move, then a note saying where it went, with Undo to put it back where it was (and its rating as it was).
+    private async Task MovedAsync(Playthrough before, Func<Task<Playthrough>> move)
+    {
+        if (await SaveAsync(move) is not { } after)
+        {
+            return;
+        }
+
+        var game = VideoTitle.Split(after.Title).Game;
+        notice = new Notice(
+            after.State == WatchState.Ignored ? $"Skipped {game}" : $"Moved {game} to {after.State.Label()}",
+            Undo: () => UndoAsync(before));
+    }
+
+    private async Task UndoAsync(Playthrough before)
+    {
+        var back = await SaveAsync(() => Library.MoveAsync(before.VideoId, new MoveRequest(before.State, null, Today)));
+        if (back is not null && before.State.CanRate() && back.Rating != before.Rating)
+        {
+            await SaveAsync(() => Library.RateAsync(before.VideoId, before.Rating));
+        }
     }
 
     private Task RateAsync((Playthrough Video, decimal? Rating) rate) =>
         SaveAsync(() => Library.RateAsync(rate.Video.VideoId, rate.Rating));
 
-    private async Task SaveAsync(Func<Task<Playthrough>> change)
+    /// <summary>Saves a change and puts the saved video on the board; null, with the reason in a banner, when it didn't save.</summary>
+    private async Task<Playthrough?> SaveAsync(Func<Task<Playthrough>> change)
     {
         message = null;
         try
         {
             var saved = await change();
             Board = Board! with { Videos = [.. Board.Videos.Select(v => v.VideoId == saved.VideoId ? saved : v)] };
+            return saved;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
         {
+            notice = null;
             message = $"That change didn't save. {ex.Message}";
+            return null;
         }
     }
 

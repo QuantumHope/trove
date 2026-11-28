@@ -17,17 +17,20 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
-    public void A_pasted_link_is_saved_and_shows_in_read_next()
+    public void A_pasted_link_is_saved_and_shows_in_up_next()
     {
         var page = Render<Articles>();
+        page.Find(".trove-add-open").Click();
 
         page.Find("#article-url").Input("https://example.com/new");
         page.Find("#article-title").Input("  A new one  ");
         page.Find("form").Submit();
 
         Assert.Equal(new AddArticleRequest("https://example.com/new", "A new one", AddToCora: false), library.Adds.Single());
-        Assert.Contains("Added to Read next", page.Find("[role=status]").TextContent, StringComparison.Ordinal);
-        Assert.Contains("A new one", page.Find("[aria-label='Read next']").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Added to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("A new one", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("#article-url"));
+        page.Find(".trove-add-open").Click();
         Assert.Equal("", page.Find("#article-url").GetAttribute("value"));
     }
 
@@ -35,11 +38,12 @@ public sealed class ArticleBoardTests : BunitContext
     public void A_link_already_on_the_list_says_so_and_is_not_shown_twice()
     {
         var page = Render<Articles>();
+        page.Find(".trove-add-open").Click();
 
         page.Find("#article-url").Input("https://example.com/saved");
         page.Find("form").Submit();
 
-        Assert.Contains("already on your list", page.Find("[role=status]").TextContent, StringComparison.Ordinal);
+        Assert.Contains("already on your list", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
         Assert.Single(page.FindAll("[data-article=saved]"));
     }
 
@@ -48,6 +52,7 @@ public sealed class ArticleBoardTests : BunitContext
     {
         library.AddFailure = "That isn't a web address. Links start with https:// or http://.";
         var page = Render<Articles>();
+        page.Find(".trove-add-open").Click();
 
         page.Find("#article-url").Input("not a link");
         page.Find("form").Submit();
@@ -60,7 +65,8 @@ public sealed class ArticleBoardTests : BunitContext
     {
         var page = Render<Articles>();
 
-        page.Find("[data-article=saved] select").Change(nameof(ReadState.Done));
+        Menu(page, "saved");
+        page.Find($"[data-article=saved] [data-move={ReadState.Done}]").Click();
 
         var (id, request) = library.Moves.Single();
         Assert.Equal("saved", id);
@@ -74,14 +80,58 @@ public sealed class ArticleBoardTests : BunitContext
     {
         var page = Render<Articles>();
 
-        Assert.NotEmpty(page.FindAll("[data-article=saved] .trove-article-remove"));
+        Menu(page, "feed");
         Assert.Empty(page.FindAll("[data-article=feed] .trove-article-remove"));
+        Menu(page, "feed");
 
+        Menu(page, "saved");
         page.Find("[data-article=saved] .trove-article-remove").Click();
 
         Assert.Equal("saved", library.Removes.Single());
         Assert.Empty(page.FindAll("[data-article=saved]"));
     }
+
+    [Fact]
+    public void Undo_after_remove_saves_the_link_again_in_its_old_column()
+    {
+        var page = Render<Articles>();
+
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-article-remove").Click();
+        Assert.Contains("Removed Saved earlier", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(new AddArticleRequest("https://example.com/saved", "Saved earlier", AddToCora: false), library.Adds.Single());
+        Assert.Contains("Saved earlier", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Undo_after_a_move_puts_it_back()
+    {
+        var page = Render<Articles>();
+
+        Menu(page, "feed");
+        page.Find("[data-article=feed] .trove-article-forward").Click();
+        Assert.Contains("Moved From a feed to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(("feed", ReadState.New), (library.Moves.Last().Id, library.Moves.Last().Request.State));
+        Assert.Contains("From a feed", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_add_form_stays_closed_until_asked_unless_the_list_is_empty()
+    {
+        var page = Render<Articles>();
+        Assert.Empty(page.FindAll("#article-url"));
+        Assert.Equal("false", page.Find(".trove-add-open").GetAttribute("aria-expanded"));
+
+        library.Clear();
+        page = Render<Articles>();
+        Assert.NotNull(page.Find("#article-url"));
+    }
+
+    private static void Menu(IRenderedComponent<Articles> page, string id) => page.Find($"[data-article={id}] .trove-menu-button").Click();
 
     [Fact]
     public void A_feed_article_names_its_feed_opens_in_the_reader_and_has_a_new_tab_link()
@@ -93,6 +143,7 @@ public sealed class ArticleBoardTests : BunitContext
         var link = page.Find("[data-article=feed] .trove-article-title");
         Assert.Equal("library/articles/read/feed", link.GetAttribute("href"));
         Assert.Null(link.GetAttribute("target"));
+        Menu(page, "feed");
         var external = page.Find("[data-article=feed] .trove-external");
         Assert.Equal("https://feed.example.com/post", external.GetAttribute("href"));
         Assert.Equal("_blank", external.GetAttribute("target"));
@@ -154,10 +205,12 @@ public sealed class ArticleBoardTests : BunitContext
 
         var saved = page.Find("[data-article=saved] .trove-article-cora");
         Assert.Contains("In CORA", saved.TextContent, StringComparison.Ordinal);
-        var view = saved.QuerySelector("a")!;
+        Assert.Null(saved.QuerySelector("a"));
+        Assert.Null(saved.QuerySelector("button"));
+        Menu(page, "saved");
+        var view = page.Find("[data-article=saved] .trove-cora-open-menu");
         Assert.Equal("View in CORA", view.TextContent.Trim());
         Assert.Equal("/knowledge/library/c1", view.GetAttribute("href"));
-        Assert.Null(saved.QuerySelector("button"));
 
         var feed = page.Find("[data-article=feed] .trove-article-cora");
         Assert.Contains("Ready to review", feed.TextContent, StringComparison.Ordinal);
@@ -172,14 +225,16 @@ public sealed class ArticleBoardTests : BunitContext
         library.Knowledge["saved"] = new CoraKnowledge(KnowledgeState.NotInCora);
         var page = Render<Articles>();
 
-        page.Find("[data-article=saved] .trove-cora-add").Click();
+        Assert.Null(page.Find("[data-article=saved] .trove-article-cora").QuerySelector("button"));
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-cora-add-menu").Click();
 
         Assert.Equal(["saved"], library.CoraAdds);
         var cora = page.Find("[data-article=saved] .trove-article-cora");
         Assert.Contains("Needs your check", cora.TextContent, StringComparison.Ordinal);
         Assert.Equal("/admin/changesets/c9/document", cora.QuerySelector("a")!.GetAttribute("href"));
         Assert.Null(cora.QuerySelector("button"));
-        var status = page.Find("[role=status]");
+        var status = page.Find(".trove-undo");
         Assert.Contains("Check its text there, then press Analyze", status.TextContent, StringComparison.Ordinal);
         Assert.Equal("/admin/changesets/c9/document", status.QuerySelector("a")!.GetAttribute("href"));
     }
@@ -193,7 +248,9 @@ public sealed class ArticleBoardTests : BunitContext
 
         var saved = page.Find("[data-article=saved] .trove-article-cora");
         Assert.Contains("CORA is reading", saved.TextContent, StringComparison.Ordinal);
-        Assert.Equal("/admin/changesets/c4", saved.QuerySelector("a")!.GetAttribute("href"));
+        Assert.Null(saved.QuerySelector("a"));
+        Menu(page, "saved");
+        Assert.Equal("/admin/changesets/c4", page.Find("[data-article=saved] .trove-cora-open-menu").GetAttribute("href"));
 
         var feed = page.Find("[data-article=feed] .trove-article-cora");
         Assert.Contains("On its way to CORA", feed.TextContent, StringComparison.Ordinal);
@@ -202,26 +259,31 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
-    public void Each_card_offers_the_next_step_as_one_button()
+    public void Each_menu_leads_with_the_next_step()
     {
         var page = Render<Articles>();
 
-        page.Find("[data-article=saved] .trove-article-forward").Click();
-        Assert.Equal(("saved", ReadState.Reading), (library.Moves.Last().Id, library.Moves.Last().Request.State));
+        Menu(page, "saved");
+        var start = page.Find("[data-article=saved] .trove-article-forward");
+        Assert.Equal("Start reading", start.TextContent.Trim());
+        Assert.Equal("library/articles/read/saved", start.GetAttribute("href"));
+        Menu(page, "saved");
 
+        Menu(page, "feed");
         page.Find("[data-article=feed] .trove-article-forward").Click();
         Assert.Equal(("feed", ReadState.ReadNext), (library.Moves.Last().Id, library.Moves.Last().Request.State));
     }
 
     [Fact]
-    public void A_new_feed_post_can_be_ignored_from_its_card()
+    public void A_new_feed_post_can_be_skipped_from_its_menu()
     {
         var page = Render<Articles>();
 
+        Menu(page, "feed");
         page.Find("[data-article=feed] .trove-article-ignore").Click();
 
         Assert.Equal(("feed", ReadState.Ignored), (library.Moves.Last().Id, library.Moves.Last().Request.State));
-        Assert.Empty(page.FindAll("[data-article=saved] .trove-article-ignore"));
+        Assert.Contains("Skipped From a feed", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -231,28 +293,31 @@ public sealed class ArticleBoardTests : BunitContext
         library.CoraFailure = new InvalidOperationException("CORA couldn't read this page. The site answered 403.");
         var page = Render<Articles>();
 
-        page.Find("[data-article=saved] .trove-cora-add").Click();
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-cora-add-menu").Click();
 
         Assert.Contains("The site answered 403.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
-        Assert.Equal("Add to CORA", page.Find("[data-article=saved] .trove-cora-add").TextContent.Trim());
+        Menu(page, "saved");
+        Assert.Equal("Add to CORA", page.Find("[data-article=saved] .trove-cora-add-menu").TextContent.Trim());
 
         library.Knowledge["saved"] = new CoraKnowledge(KnowledgeState.Failed, "c3", "failed");
         page = Render<Articles>();
-        Assert.Equal("Try again", page.Find("[data-article=saved] .trove-cora-add").TextContent.Trim());
+        Assert.Equal("Send to CORA again", page.Find("[data-article=saved] .trove-cora-add").TextContent.Trim());
     }
 
     [Fact]
     public void A_brand_new_link_can_go_to_CORA_as_it_is_saved()
     {
         var page = Render<Articles>();
+        page.Find(".trove-add-open").Click();
 
         page.Find("#article-url").Input("https://example.com/not-anywhere-yet");
         page.Find(".trove-add-cora input").Change(true);
         page.Find("form").Submit();
 
         Assert.True(library.Adds.Single().AddToCora);
-        var status = page.Find("[role=status]").TextContent;
-        Assert.Contains("Added to Read next. CORA has the page.", status, StringComparison.Ordinal);
+        var status = page.Find(".trove-undo").TextContent;
+        Assert.Contains("Added to Up next. CORA has the page.", status, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -260,12 +325,13 @@ public sealed class ArticleBoardTests : BunitContext
     {
         library.AddCoraError = "CORA couldn't read this page. It isn't a web page.";
         var page = Render<Articles>();
+        page.Find(".trove-add-open").Click();
 
         page.Find("#article-url").Input("https://example.com/file.zip");
         page.Find(".trove-add-cora input").Change(true);
         page.Find("form").Submit();
 
-        Assert.Contains("Added to Read next. CORA couldn't read this page.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Added to Up next. CORA couldn't read this page.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
         Assert.NotNull(page.Find("[data-article=new]"));
     }
 
@@ -304,14 +370,17 @@ public sealed class ArticleBoardTests : BunitContext
         library.CoraGate = new TaskCompletionSource();
         var page = Render<Articles>();
 
-        page.Find("[data-article=saved] .trove-cora-add").Click();
-        page.Find("[data-article=saved] .trove-article-forward").Click();
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-cora-add-menu").Click();
+        Menu(page, "saved");
+        page.Find($"[data-article=saved] [data-move={ReadState.New}]").Click();
         library.CoraGate.SetResult();
 
         page.WaitForAssertion(() =>
         {
             var card = page.Find("[data-article=saved]");
-            Assert.Equal("Mark done", card.QuerySelector(".trove-article-forward")!.TextContent.Trim());
+            Assert.Contains("From a feed", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
+            Assert.Contains("Saved earlier", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
             Assert.Equal("Needs your check", card.QuerySelector(".trove-cora-badge")!.TextContent.Trim());
         });
     }
@@ -352,6 +421,8 @@ public sealed class ArticleBoardTests : BunitContext
         public Exception? CoraFailure { get; set; }
 
         public string? AddCoraError { get; set; }
+
+        public void Clear() => articles.Clear();
 
         private Article WithCora(Article a) => a with { Cora = Knowledge.GetValueOrDefault(a.Id) };
 

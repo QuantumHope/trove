@@ -6,7 +6,7 @@
 
 @* One article, shown inside Trove when its site allows it. CORA reads the page's headers first (ADR-132 in CORA): a
    site that refuses frames gets a plain explanation and a new-tab button instead of a blank box. The page runs
-   sandboxed and never shares CORA's sign-in. Opening an article moves it to Reading, with an undo. *@
+   sandboxed and never shares CORA's sign-in. Opening an article moves it to In progress, with an undo. *@
 
 <PageTitle>@(article?.Title ?? "Read") · Trove</PageTitle>
 
@@ -44,7 +44,7 @@
                 @if (moved is { } from)
                 {
                     <p class="trove-viewer-moved" role="status">
-                        <span>Moved to Reading.</span>
+                        <span>Moved to In progress.</span>
                         <button type="button" class="trove-link-button" @onclick="() => UndoAsync(from)">Undo</button>
                     </p>
                 }
@@ -129,7 +129,7 @@
 
     protected override Task OnInitializedAsync() => OpenAsync();
 
-    // Load the article, decide how to show it, and move it to Reading. "Try again" runs all of it.
+    // Load the article, decide how to show it, and move it to In progress. "Try again" runs all of it.
     private async Task OpenAsync()
     {
         await LoadAsync();

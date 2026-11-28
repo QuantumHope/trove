@@ -63,7 +63,7 @@ These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab 
 - Trove is the source of truth; services are imports (Goodreads CSV, Audible CSV, Kindle page, ePub folder, Steam,
   YouTube creators plus rules, CORA's reading list). Metadata from Open Library, TMDB, IGDB and the YouTube Data API.
 - Sign-in is CORA's; the module sees CORA's forwarded subject, so each account has its own board.
-- Status (Wishlist, Up next, In progress, Done, Dropped) is separate from ownership (copies). A book counts once in any
+- Status (New, Up next, In progress, Done, Skipped; the wire names stay WatchNext/ReadNext, Reading and Ignored) is separate from ownership (copies). A book counts once in any
   format.
 
 ## Themes

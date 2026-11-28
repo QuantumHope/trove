@@ -1,0 +1,103 @@
+@* The note after a change, fixed above the bottom bar on a phone. It goes after a few seconds, when it's dismissed,
+   or when Undo is pressed. The live region stays on the page so a screen reader hears each new note. *@
+@implements IDisposable
+@inject TimeProvider Time
+
+<div class="trove-undo-slot" role="status" aria-live="polite">
+    @if (Notice is { } notice)
+    {
+        <div class="trove-undo" @key="notice">
+            <span class="trove-undo-text">@notice.Text</span>
+            @if (notice.Link is { } link)
+            {
+                <a class="trove-undo-action" href="@link.Href">@link.Label</a>
+            }
+            @if (notice.Undo is not null)
+            {
+                <button type="button" class="trove-undo-action" disabled="@undoing" @onclick="UndoAsync">@(undoing ? "Undoing…" : "Undo")</button>
+            }
+            <button type="button" class="trove-undo-dismiss" aria-label="Dismiss" title="Dismiss" @onclick="DismissAsync"><span aria-hidden="true">✕</span></button>
+        </div>
+    }
+</div>
+
+@code {
+    private Notice? shown;
+    private bool undoing;
+    private CancellationTokenSource? timer;
+
+    [Parameter] public Notice? Notice { get; set; }
+
+    /// <summary>The note went: timed out, dismissed or undone. The page clears its notice.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(Notice, shown))
+        {
+            return;
+        }
+
+        shown = Notice;
+        undoing = false;
+        timer?.Cancel();
+        timer?.Dispose();
+        timer = null;
+        if (Notice is not null)
+        {
+            timer = new CancellationTokenSource();
+            _ = CloseLaterAsync(Notice, timer.Token);
+        }
+    }
+
+    private async Task CloseLaterAsync(Notice notice, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(Notice.Lasts, Time, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(shown, notice) && !undoing)
+        {
+            await InvokeAsync(() => OnClosed.InvokeAsync());
+        }
+    }
+
+    private async Task UndoAsync()
+    {
+        if (shown?.Undo is not { } undo)
+        {
+            return;
+        }
+
+        undoing = true;
+        timer?.Cancel();
+        try
+        {
+            // The page's own undo says in a banner if it didn't save.
+            await undo();
+        }
+        finally
+        {
+            undoing = false;
+        }
+
+        await OnClosed.InvokeAsync();
+    }
+
+    private Task DismissAsync()
+    {
+        timer?.Cancel();
+        return OnClosed.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        timer?.Cancel();
+        timer?.Dispose();
+    }
+}

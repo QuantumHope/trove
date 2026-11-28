@@ -19,7 +19,7 @@ public sealed class PlaythroughBoardTests : BunitContext
     {
         var page = Render<Playthroughs>();
 
-        page.Find("[data-video=a] select").Change(nameof(WatchState.Done));
+        MoveFromMenu(page, "a", WatchState.Done);
 
         Assert.Empty(library.Moves);
         Assert.Contains("Rate it", page.Find("[role=dialog]").TextContent, StringComparison.Ordinal);
@@ -33,16 +33,16 @@ public sealed class PlaythroughBoardTests : BunitContext
     }
 
     [Fact]
-    public void Skipping_marks_it_done_unrated_and_cancel_leaves_it_alone()
+    public void No_rating_marks_it_done_unrated_and_cancel_leaves_it_alone()
     {
         var page = Render<Playthroughs>();
 
-        page.Find("[data-video=a] select").Change(nameof(WatchState.Done));
+        MoveFromMenu(page, "a", WatchState.Done);
         page.FindAll("[role=dialog] button").Single(b => b.TextContent == "Cancel").Click();
         Assert.Empty(library.Moves);
 
-        page.Find("[data-video=a] select").Change(nameof(WatchState.Done));
-        page.FindAll("[role=dialog] button").Single(b => b.TextContent == "Skip").Click();
+        MoveFromMenu(page, "a", WatchState.Done);
+        page.FindAll("[role=dialog] button").Single(b => b.TextContent == "No rating").Click();
         Assert.Equal(("a", new MoveRequest(WatchState.Done, null)), library.Moves.Single());
     }
 
@@ -51,12 +51,82 @@ public sealed class PlaythroughBoardTests : BunitContext
     {
         var page = Render<Playthroughs>();
 
-        page.Find("[data-video=a] select").Change(nameof(WatchState.InProgress));
+        MoveFromMenu(page, "a", WatchState.InProgress);
 
         Assert.Equal(("a", new MoveRequest(WatchState.InProgress, null)), library.Moves.Single());
         Assert.NotNull(page.Find("[data-video=a] [role=slider]"));
         Assert.Equal("library/youtube/watch/a", page.Find("[data-video=a] .trove-video-title").GetAttribute("href"));
-        Assert.Equal("https://www.youtube.com/watch?v=a", page.Find("[data-video=a] .trove-external").GetAttribute("href"));
+        page.Find("[data-video=a] .trove-menu-button").Click();
+        Assert.Equal("https://www.youtube.com/watch?v=a",
+            page.FindAll("[data-video=a] [role=menuitem]").Single(i => i.TextContent.Contains("Open on YouTube", StringComparison.Ordinal)).GetAttribute("href"));
+    }
+
+    [Fact]
+    public void The_next_step_is_one_button_and_up_next_offers_watch()
+    {
+        var page = Render<Playthroughs>();
+
+        var forward = page.Find("[data-video=a] .trove-row-forward");
+        Assert.Equal("Up next", forward.TextContent.Trim());
+        forward.Click();
+
+        Assert.Equal(("a", new MoveRequest(WatchState.WatchNext, null)), library.Moves.Single());
+        var watch = page.Find("[data-video=a] .trove-row-forward");
+        Assert.Equal("Watch", watch.TextContent.Trim());
+        Assert.Equal("library/youtube/watch/a", watch.GetAttribute("href"));
+        Assert.Contains("Moved UNCHARTED 1", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Skip_is_one_tap_and_undo_puts_it_back()
+    {
+        var page = Render<Playthroughs>();
+
+        page.Find("[data-video=a] .trove-row-skip").Click();
+        Assert.Equal(("a", new MoveRequest(WatchState.Ignored, null)), library.Moves.Single());
+        Assert.Contains("Skipped UNCHARTED 1", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(("a", new MoveRequest(WatchState.New, null)), library.Moves[^1]);
+        Assert.Empty(page.FindAll(".trove-undo"));
+        Assert.NotNull(page.Find("[data-video=a] .trove-row-skip"));
+    }
+
+    [Fact]
+    public void Undo_after_rating_puts_back_the_old_column_and_stars()
+    {
+        library.Start("a", WatchState.InProgress, 2.5m);
+        var page = Render<Playthroughs>();
+
+        var forward = page.Find("[data-video=a] .trove-row-forward");
+        Assert.Equal("Mark done", forward.TextContent.Trim());
+        forward.Click();
+        page.Find("[role=dialog] .trove-stars").Click(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { OffsetX = 90 });
+        page.FindAll("[role=dialog] button").Single(b => b.TextContent == "Save").Click();
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(WatchState.InProgress, library.Video("a").State);
+        Assert.Equal(2.5m, library.Video("a").Rating);
+    }
+
+    [Fact]
+    public void The_menu_leaves_out_the_column_it_is_in_and_what_the_buttons_offer()
+    {
+        var page = Render<Playthroughs>();
+
+        page.Find("[data-video=a] .trove-menu-button").Click();
+        var moves = page.FindAll("[data-video=a] [data-move]").Select(i => i.GetAttribute("data-move")).ToList();
+
+        Assert.Equal([nameof(WatchState.InProgress), nameof(WatchState.Done)], moves);
+        Assert.Equal("true", page.Find("[data-video=a] .trove-menu-button").GetAttribute("aria-expanded"));
+    }
+
+    private static void MoveFromMenu(IRenderedComponent<Playthroughs> page, string id, WatchState to)
+    {
+        page.Find($"[data-video={id}] .trove-menu-button").Click();
+        page.Find($"[data-video={id}] [data-move={to}]").Click();
     }
 
     [Fact]
@@ -95,6 +165,10 @@ public sealed class PlaythroughBoardTests : BunitContext
         };
 
         public List<(string, MoveRequest)> Moves { get; } = [];
+
+        public Playthrough Video(string id) => videos[id];
+
+        public void Start(string id, WatchState state, decimal? rating) => videos[id] = videos[id] with { State = state, Rating = rating };
 
         public Task<PlaythroughBoard> GetBoardAsync(CancellationToken cancellationToken = default) =>
             LoadFailure is { } failure

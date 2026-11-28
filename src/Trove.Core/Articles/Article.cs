@@ -31,7 +31,7 @@ public sealed record Article(
     DateOnly? ReadOn,
     CoraKnowledge? Cora = null)
 {
-    /// <summary>Only links you saved can be removed; a feed article would come back on the next read, so it's ignored instead.</summary>
+    /// <summary>Only links you saved can be removed; a feed article would come back on the next read, so it's skipped instead.</summary>
     public bool CanRemove => Source == ArticleSource.Link;
 }
 
@@ -48,7 +48,7 @@ public sealed record FeedSyncStatus(bool Connected, DateTimeOffset? LastSyncedAt
 /// <summary>A link to save. The title is optional; without one the address stands in. <paramref name="AddToCora"/> also asks CORA to read it.</summary>
 public sealed record AddArticleRequest(string Url, string? Title, bool AddToCora = false);
 
-/// <param name="AlreadySaved">The link was on the list already; a new or ignored one moves back to Read next.</param>
+/// <param name="AlreadySaved">The link was on the list already; a new or skipped one moves back to Up next.</param>
 /// <param name="CoraError">Why CORA didn't take the page, when it was asked to and couldn't. The link is saved either way.</param>
 public sealed record AddArticleResult(Article Article, bool AlreadySaved, string? CoraError = null);
 
