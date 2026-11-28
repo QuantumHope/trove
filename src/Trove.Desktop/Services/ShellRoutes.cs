@@ -16,10 +16,22 @@ public static class ShellRoutes
         uri is { IsAbsoluteUri: true } && uri.AbsolutePath.TrimEnd('/').Equals(ChangeAddress, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a page is Trove itself on this CORA, the page a failed load should be judged by.</summary>
-    public static bool IsTrove(Uri? uri, string origin) =>
-        uri is { IsAbsoluteUri: true }
-        && uri.GetLeftPart(UriPartial.Authority).Equals(origin, StringComparison.OrdinalIgnoreCase)
-        && uri.AbsolutePath.StartsWith("/trove", StringComparison.OrdinalIgnoreCase);
+    public static bool IsTrove(Uri? uri, string origin) => OnCora(uri, origin) && IsTrovePath(uri!.AbsolutePath);
+
+    /// <summary>
+    /// Whether a page is one of CORA's own (Admin → Modules, Feeds, a library document): same address as CORA, outside
+    /// /trove. The window sends these to the computer's browser, since inside the window there'd be no way back to Trove.
+    /// Trove's reader and video frames load other sites, so a frame never matches this.
+    /// </summary>
+    public static bool IsCoraPage(Uri? uri, string origin) => OnCora(uri, origin) && !IsTrovePath(uri!.AbsolutePath);
+
+    private static bool OnCora(Uri? uri, string origin) =>
+        uri is { IsAbsoluteUri: true, Scheme: "https" or "http" }
+        && uri.GetLeftPart(UriPartial.Authority).Equals(origin, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTrovePath(string path) =>
+        path.Equals("/trove", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/trove/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Adds the token once to a user agent the web view reports.</summary>
     public static string WithToken(string? userAgent, string version)

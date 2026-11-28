@@ -128,11 +128,17 @@ public sealed partial class MainWindow : Window
             ShowTrove(Shell?.TrovePage);
         };
 
-        view.NavigationStarted += (_, e) =>
+        view.NavigationStarted += async (_, e) =>
         {
-            if (Shell?.OnNavigating(e.Request) == true)
+            switch (Shell?.OnNavigating(e.Request))
             {
-                e.Cancel = true;
+                case NavigationChoice.ShowConnect:
+                    e.Cancel = true;
+                    break;
+                case NavigationChoice.OpenInBrowser:
+                    e.Cancel = true;
+                    await Launcher.LaunchUriAsync(e.Request!);
+                    break;
             }
         };
 

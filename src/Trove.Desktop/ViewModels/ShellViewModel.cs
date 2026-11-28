@@ -20,6 +20,19 @@ public enum ShellScreen
     Offline,
 }
 
+/// <summary>What the window does with a page the web view is about to load.</summary>
+public enum NavigationChoice
+{
+    /// <summary>Load it in the window, as with Trove's own pages.</summary>
+    Load,
+
+    /// <summary>Stop it and show the connect screen, for Trove's Change CORA address… button.</summary>
+    ShowConnect,
+
+    /// <summary>Stop it and open it in the computer's browser, for CORA's own pages.</summary>
+    OpenInBrowser,
+}
+
 /// <summary>
 /// The window's whole flow. A saved address is checked at start: if CORA answers, Trove opens; if it doesn't and
 /// Trove has opened here before, Trove still opens, since its service worker shows the saved board and says how old it
@@ -248,16 +261,18 @@ public sealed class ShellViewModel : ReactiveObject
         Screen = ShellScreen.Offline;
     }
 
-    /// <summary>The web view is about to load a page; true means the window took it and the load should stop.</summary>
-    public bool OnNavigating(Uri? uri)
+    /// <summary>The web view is about to load a page: let it load, or stop it because the window handles it.</summary>
+    public NavigationChoice OnNavigating(Uri? uri)
     {
-        if (!ShellRoutes.IsChangeAddress(uri))
+        if (ShellRoutes.IsChangeAddress(uri))
         {
-            return false;
+            ShowConnect();
+            return NavigationChoice.ShowConnect;
         }
 
-        ShowConnect();
-        return true;
+        return preferences.CoraAddress is { } origin && ShellRoutes.IsCoraPage(uri, origin)
+            ? NavigationChoice.OpenInBrowser
+            : NavigationChoice.Load;
     }
 
     /// <summary>A load finished. Trove loading means a saved copy exists from now on; Trove failing to load, offline.</summary>

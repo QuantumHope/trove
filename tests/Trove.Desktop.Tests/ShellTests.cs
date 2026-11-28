@@ -162,8 +162,8 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        Assert.False(shell.OnNavigating(new Uri(Cora + "/trove/settings")));
-        Assert.True(shell.OnNavigating(new Uri(Cora + ShellRoutes.ChangeAddress)));
+        Assert.Equal(NavigationChoice.Load, shell.OnNavigating(new Uri(Cora + "/trove/settings")));
+        Assert.Equal(NavigationChoice.ShowConnect, shell.OnNavigating(new Uri(Cora + ShellRoutes.ChangeAddress)));
 
         Assert.Equal(ShellScreen.Connect, shell.Screen);
         Assert.True(shell.CanCancel);
@@ -173,6 +173,38 @@ public sealed class ShellTests : IDisposable
         await shell.CancelCommand.Execute();
 
         Assert.Equal(ShellScreen.Trove, shell.Screen);
+    });
+
+    [Theory]
+    [InlineData("/admin/modules")]
+    [InlineData("/admin/feeds")]
+    [InlineData("/admin/changesets/abc")]
+    [InlineData("/")]
+    public Task Coras_own_pages_open_in_the_computers_browser(string path) => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+
+        Assert.Equal(NavigationChoice.OpenInBrowser, shell.OnNavigating(new Uri(Cora + path)));
+        Assert.Equal(ShellScreen.Trove, shell.Screen);
+    });
+
+    [Theory]
+    [InlineData("/trove/")]
+    [InlineData("/trove")]
+    [InlineData("/trove/library/articles")]
+    [InlineData("https://www.youtube.com/embed/abc")]
+    [InlineData("https://example.com/an-article")]
+    [InlineData("about:blank")]
+    public Task Trove_and_its_frames_stay_in_the_window(string target) => Ui.Run(async () =>
+    {
+        await Saved(new DesktopPreferences(Cora, OpenedTrove: true));
+        var shell = Shell();
+        await shell.StartAsync();
+        var uri = target.StartsWith('/') ? new Uri(Cora + target) : new Uri(target);
+
+        Assert.Equal(NavigationChoice.Load, shell.OnNavigating(uri));
     });
 
     [Fact]

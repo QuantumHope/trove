@@ -41,6 +41,16 @@ public sealed class AddressTests
     public void The_change_address_link_is_the_windows_own(string uri, bool caught) =>
         Assert.Equal(caught, ShellRoutes.IsChangeAddress(new Uri(uri)));
 
+    [Theory]
+    [InlineData("https://cora.example.ts.net/admin/modules", true)]
+    [InlineData("https://cora.example.ts.net/trovesomething", true)]
+    [InlineData("https://cora.example.ts.net/trove/", false)]
+    [InlineData("https://CORA.example.ts.net/Trove/read/1", false)]
+    [InlineData("https://other.example.ts.net/admin/modules", false)]
+    [InlineData("http://cora.example.ts.net/admin/modules", false)]
+    public void Coras_own_pages_are_everything_on_cora_outside_trove(string uri, bool cora) =>
+        Assert.Equal(cora, ShellRoutes.IsCoraPage(new Uri(uri), "https://cora.example.ts.net"));
+
     [Fact]
     public void The_path_matches_trove_ui_s_link()
     {

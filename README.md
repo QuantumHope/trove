@@ -26,7 +26,8 @@ the date. Each CORA account has its own board.
 `src/Trove.Desktop` is a desktop window for Trove, like the other HopeLab apps: it opens your CORA's `/trove/` in a
 native window, so Trove gets its own icon and taskbar entry. The first start asks for CORA's address (such as
 `https://cora.your-tailnet.ts.net`) and checks that CORA serves Trove there. Change it later under
-**Settings → This window → Change CORA address…** in Trove.
+**Settings → This window → Change CORA address…** in Trove. Links to CORA's own pages, such as Admin → Modules, open
+in your usual browser, so the window stays on Trove.
 
 When CORA can't be reached, the window still opens Trove and shows the last board it saw, with a strip under the header
 that says how old it is. Changes don't save until CORA answers again. Before Trove has opened once, there's no saved
