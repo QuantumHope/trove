@@ -69,7 +69,7 @@
 
     private async Task UndoAsync()
     {
-        if (shown?.Undo is not { } undo)
+        if (shown is not { Undo: { } undo } undoingNotice)
         {
             return;
         }
@@ -86,7 +86,11 @@
             undoing = false;
         }
 
-        await OnClosed.InvokeAsync();
+        // A newer note may have arrived while this undo was saving; that one stays.
+        if (ReferenceEquals(shown, undoingNotice))
+        {
+            await OnClosed.InvokeAsync();
+        }
     }
 
     private Task DismissAsync()

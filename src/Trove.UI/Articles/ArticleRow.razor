@@ -55,6 +55,11 @@
                 @if (cora.CanAdd)
                 {
                     <button type="button" role="menuitem" class="trove-menu-item trove-cora-add-menu" @onclick="() => OnAddToCora.InvokeAsync(Article)">@AddLabel(cora)</button>
+                    @if (cora.Action == CoraAction.Retry && cora.ChangesetId is { } failedId)
+                    {
+                        @* Where CORA says why it couldn't read the page. *@
+                        <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@CoraLinks.Changeset(failedId)">View in CORA</a>
+                    }
                 }
                 @if (CoraLinks.For(cora) is { } href)
                 {

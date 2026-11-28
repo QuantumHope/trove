@@ -12,6 +12,7 @@ public sealed class ArticleBoardTests : BunitContext
 
     public ArticleBoardTests()
     {
+        JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IArticleLibrary>(library);
     }
@@ -129,6 +130,68 @@ public sealed class ArticleBoardTests : BunitContext
         library.Clear();
         page = Render<Articles>();
         Assert.NotNull(page.Find("#article-url"));
+    }
+
+    [Fact]
+    public void Undo_back_to_done_keeps_the_day_it_was_read()
+    {
+        var read = new DateOnly(2026, 11, 1);
+        library.Put(Saved("old", "https://example.com/old", "Read a while ago", ReadState.Done) with { ReadOn = read });
+        var page = Render<Articles>();
+
+        Menu(page, "old");
+        page.Find($"[data-article=old] [data-move={ReadState.Reading}]").Click();
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal((ReadState.Done, read), (library.Moves.Last().Request.State, library.Moves.Last().Request.Today));
+    }
+
+    [Fact]
+    public void A_page_CORA_couldnt_read_waits_in_a_banner()
+    {
+        library.Knowledge["saved"] = new CoraKnowledge(KnowledgeState.NotInCora);
+        library.CoraAnswer = new CoraKnowledge(KnowledgeState.Failed, "c3", "failed");
+        var page = Render<Articles>();
+
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-cora-add-menu").Click();
+
+        Assert.Contains("CORA couldn't read this page.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll(".trove-undo"));
+    }
+
+    [Fact]
+    public void A_failed_send_links_to_where_CORA_says_why()
+    {
+        library.Knowledge["saved"] = new CoraKnowledge(KnowledgeState.Failed, "c3", "failed");
+        var page = Render<Articles>();
+
+        Menu(page, "saved");
+
+        Assert.Equal("/admin/changesets/c3", page.Find("[data-article=saved] .trove-cora-open-menu").GetAttribute("href"));
+    }
+
+    [Fact]
+    public void An_undo_the_module_refuses_says_why_in_a_banner()
+    {
+        var page = Render<Articles>();
+
+        Menu(page, "saved");
+        page.Find("[data-article=saved] .trove-article-remove").Click();
+        library.AddFailure = "That isn't a web address.";
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Contains("That isn't a web address.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Add_names_the_form_it_opens_only_while_it_is_there()
+    {
+        var page = Render<Articles>();
+        Assert.Null(page.Find(".trove-add-open").GetAttribute("aria-controls"));
+
+        page.Find(".trove-add-open").Click();
+        Assert.Equal("add-article", page.Find(".trove-add-open").GetAttribute("aria-controls"));
     }
 
     private static void Menu(IRenderedComponent<Articles> page, string id) => page.Find($"[data-article={id}] .trove-menu-button").Click();
@@ -422,7 +485,12 @@ public sealed class ArticleBoardTests : BunitContext
 
         public string? AddCoraError { get; set; }
 
+        /// <summary>When set, what Add to CORA comes back with instead of a queued page.</summary>
+        public CoraKnowledge? CoraAnswer { get; set; }
+
         public void Clear() => articles.Clear();
+
+        public void Put(Article article) => articles.Add(article);
 
         private Article WithCora(Article a) => a with { Cora = Knowledge.GetValueOrDefault(a.Id) };
 
@@ -479,7 +547,7 @@ public sealed class ArticleBoardTests : BunitContext
                 return Task.FromException<Article>(failure);
             }
 
-            Knowledge[id] = new CoraKnowledge(KnowledgeState.Queued, "c9", "unread");
+            Knowledge[id] = CoraAnswer ?? new CoraKnowledge(KnowledgeState.Queued, "c9", "unread");
             var asPressed = WithCora(articles.Single(a => a.Id == id));
             return CoraGate is { } gate ? AnswerLaterAsync(gate, asPressed) : Task.FromResult(asPressed);
         }

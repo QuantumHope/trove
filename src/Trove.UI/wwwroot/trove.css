@@ -400,7 +400,6 @@ h1:focus { outline: none; }
 .trove-menu-divider { margin: 4px 0; border: 0; border-top: 1px solid var(--border-subtle); }
 
 /* The note after a change, with Undo. */
-.trove-undo-slot:empty { display: none; }
 .trove-undo {
     position: fixed;
     left: 50%;

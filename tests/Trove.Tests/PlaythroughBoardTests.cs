@@ -10,6 +10,7 @@ public sealed class PlaythroughBoardTests : BunitContext
 
     public PlaythroughBoardTests()
     {
+        JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IPlaythroughLibrary>(library);
     }
@@ -123,6 +124,44 @@ public sealed class PlaythroughBoardTests : BunitContext
         Assert.Equal("true", page.Find("[data-video=a] .trove-menu-button").GetAttribute("aria-expanded"));
     }
 
+    [Fact]
+    public void Undo_back_to_done_keeps_the_day_it_was_watched()
+    {
+        var watched = new DateOnly(2026, 11, 1);
+        library.Start("a", WatchState.Done, 4m, watched);
+        var page = Render<Playthroughs>();
+
+        MoveFromMenu(page, "a", WatchState.InProgress);
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(WatchState.Done, library.Video("a").State);
+        Assert.Equal(watched, library.Video("a").WatchedOn);
+    }
+
+    [Fact]
+    public void Undo_from_done_to_a_column_without_stars_clears_the_new_rating()
+    {
+        var page = Render<Playthroughs>();
+
+        MoveFromMenu(page, "a", WatchState.Done);
+        page.Find("[role=dialog] .trove-stars").Click(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { OffsetX = 90 });
+        page.FindAll("[role=dialog] button").Single(b => b.TextContent == "Save").Click();
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        Assert.Equal(WatchState.New, library.Video("a").State);
+        Assert.Null(library.Video("a").Rating);
+    }
+
+    [Fact]
+    public void The_menu_moves_with_arrow_keys_from_its_script()
+    {
+        var page = Render<Playthroughs>();
+
+        page.Find("[data-video=a] .trove-menu-button").Click();
+
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == "attach");
+    }
+
     private static void MoveFromMenu(IRenderedComponent<Playthroughs> page, string id, WatchState to)
     {
         page.Find($"[data-video={id}] .trove-menu-button").Click();
@@ -168,7 +207,8 @@ public sealed class PlaythroughBoardTests : BunitContext
 
         public Playthrough Video(string id) => videos[id];
 
-        public void Start(string id, WatchState state, decimal? rating) => videos[id] = videos[id] with { State = state, Rating = rating };
+        public void Start(string id, WatchState state, decimal? rating, DateOnly? watchedOn = null) =>
+            videos[id] = videos[id] with { State = state, Rating = rating, WatchedOn = watchedOn };
 
         public Task<PlaythroughBoard> GetBoardAsync(CancellationToken cancellationToken = default) =>
             LoadFailure is { } failure
@@ -180,7 +220,7 @@ public sealed class PlaythroughBoardTests : BunitContext
             Moves.Add((videoId, request with { Today = null }));
             Assert.NotNull(request.Today);
             var v = videos[videoId];
-            var (state, rating, watched) = PlaythroughRules.Move(v.State, v.Rating, v.WatchedOn, request, DateOnly.FromDateTime(DateTime.Today));
+            var (state, rating, watched) = PlaythroughRules.Move(v.State, v.Rating, v.WatchedOn, request, request.Today.Value);
             return Task.FromResult(videos[videoId] = v with { State = state, Rating = rating, WatchedOn = watched });
         }
 

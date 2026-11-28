@@ -32,7 +32,7 @@
         <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showIgnored ? "true" : "false")" @onclick="() => showIgnored = !showIgnored">
             @(showIgnored ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(ReadState.Ignored)</span>
         </button>
-        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="add-article"
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-article" : null)"
                 @onclick="ToggleAdd">+ Add</button>
     </div>
 </header>
@@ -210,7 +210,7 @@
             }
             else if (addToCora && result.Article.Cora is { } cora)
             {
-                Show($"{saved} {CoraOutcome(cora)}", isError: false, LinkFor(cora));
+                Show($"{saved} {CoraOutcome(cora)}", isError: CoraFailed(cora), LinkFor(cora));
             }
             else
             {
@@ -246,13 +246,14 @@
         {
             notice = new Notice(
                 move.State == ReadState.Ignored ? $"Skipped {before.Title}" : $"Moved {before.Title} to {move.State.Label()}",
-                Undo: () => SaveAsync(() => PutAsync(before.Id, before.State)));
+                Undo: () => SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)));
         }
     }
 
-    private async Task PutAsync(string id, ReadState state)
+    // day: the day it was read, when it goes back to Done; today otherwise.
+    private async Task PutAsync(string id, ReadState state, DateOnly? day = null)
     {
-        var saved = await Library.MoveAsync(id, new MoveArticleRequest(state, Today));
+        var saved = await Library.MoveAsync(id, new MoveArticleRequest(state, day ?? Today));
         Board = Board! with { Articles = [.. Board.Articles.Select(a => a.Id == saved.Id ? saved : a)] };
     }
 
@@ -289,7 +290,7 @@
             Board = Board! with { Articles = [.. Board.Articles.Select(a => a.Id == saved.Id ? a with { Cora = saved.Cora } : a)] };
             if (saved.Cora is { } cora)
             {
-                Show(CoraOutcome(cora), isError: false, LinkFor(cora));
+                Show(CoraOutcome(cora), isError: CoraFailed(cora), LinkFor(cora));
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
@@ -314,6 +315,9 @@
         { State: KnowledgeState.Queued } => "CORA has the page.",
         _ => "CORA couldn't read this page.",
     };
+
+    // A page CORA couldn't read waits in a banner rather than a note that goes by itself.
+    private static bool CoraFailed(CoraKnowledge cora) => cora.State is not (KnowledgeState.InCora or KnowledgeState.Queued);
 
     private async Task RemoveAsync(Article article)
     {
@@ -352,7 +356,7 @@
             await change();
             return true;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             Show($"That change didn't save. {ex.Message}", isError: true);
         }

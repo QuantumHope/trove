@@ -1,6 +1,10 @@
 @* A row's ⋯ button and the short list of actions it opens. Picking an item, pressing Escape or clicking anywhere else
-   closes it, and focus goes back to the button. The items are the caller's: buttons or links with role="menuitem" and
+   closes it, and focus goes back to the button; tabbing out of it closes it too. Arrow keys, Home and End move
+   between the items (menu.js). The items are the caller's: buttons or links with role="menuitem" and
    the trove-menu-item class, with an hr.trove-menu-divider between groups. *@
+
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 
 <div class="trove-menu">
     <button type="button" class="trove-icon-button trove-menu-button @(open ? "is-open" : "")" @ref="button"
@@ -21,6 +25,8 @@
     private bool focusList;
     private ElementReference button;
     private ElementReference list;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<RowMenu>? self;
 
     /// <summary>What the button and menu are called for a screen reader, such as "More for Silent Hill f".</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
@@ -51,6 +57,17 @@
         }
     }
 
+    /// <summary>Focus left the menu (menu.js): close it and leave focus where it went.</summary>
+    [JSInvokable]
+    public void Dismiss()
+    {
+        if (open)
+        {
+            open = false;
+            StateHasChanged();
+        }
+    }
+
     private async Task OnKeyAsync(KeyboardEventArgs e)
     {
         if (e.Key == "Escape")
@@ -66,9 +83,27 @@
             focusList = false;
             try
             {
-                await list.FocusAsync();
+                module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/menu.js");
+                self ??= DotNetObjectReference.Create(this);
+                await module.InvokeVoidAsync("attach", list, self);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException)
+            {
+                // Without the script the menu still works by Tab, Enter and Escape.
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        self?.Dispose();
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
             {
             }
         }

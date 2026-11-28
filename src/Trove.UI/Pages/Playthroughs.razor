@@ -182,7 +182,18 @@ else if (Board.Sync.LastError is { } error)
 
     private async Task UndoAsync(Playthrough before)
     {
-        var back = await SaveAsync(() => Library.MoveAsync(before.VideoId, new MoveRequest(before.State, null, Today)));
+        // A rating given on the way out can only be cleared while it can still hold one, so that comes first when the
+        // column it goes back to can't.
+        var now = Board?.Videos.FirstOrDefault(v => v.VideoId == before.VideoId);
+        if (now is not null && now.State.CanRate() && !before.State.CanRate() && now.Rating != before.Rating
+            && await SaveAsync(() => Library.RateAsync(before.VideoId, before.Rating)) is null)
+        {
+            return;
+        }
+
+        // Back to Done keeps the day it was watched, not today.
+        var day = before.State == WatchState.Done ? before.WatchedOn ?? Today : Today;
+        var back = await SaveAsync(() => Library.MoveAsync(before.VideoId, new MoveRequest(before.State, null, day)));
         if (back is not null && before.State.CanRate() && back.Rating != before.Rating)
         {
             await SaveAsync(() => Library.RateAsync(before.VideoId, before.Rating));
@@ -202,7 +213,7 @@ else if (Board.Sync.LastError is { } error)
             Board = Board! with { Videos = [.. Board.Videos.Select(v => v.VideoId == saved.VideoId ? saved : v)] };
             return saved;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
             message = $"That change didn't save. {ex.Message}";
