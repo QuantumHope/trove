@@ -41,8 +41,8 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `TroveDesktop/<version>` to the user agent, which `Trove.UI`'s `DesktopShell` reads (`desktop.js`) to show the
   "This window" card on Settings. That card links to `desktop/change-cora-address`; the window catches the link
   (`ShellRoutes.ChangeAddress`) and shows its connect screen. Keep the two paths in step. The connect screen offers
-  the two tailnet CORAs in `KnownCoraServers` or a custom address; `ServerChoice` follows the address field, so a typed
-  preset address selects its preset. Settings live in
+  the two tailnet CORAs in `KnownCoraServers` or a custom address; `ServerChoice` is its own state, set by the radio
+  buttons and, when the screen opens, from the saved address, so typing never flips it while the field is in use. Settings live in
   `~/.trove/desktop.json` (`TROVE_HOME` moves the folder); the web view's storage, with the saved board, in
   `~/.trove/webview`. Links that open a new tab go to the system browser.
 - Offline: `service-worker.js` answers a failed `/api/` read from its last copy and marks it with `X-Trove-Saved-At`.

@@ -50,6 +50,7 @@ public sealed class ShellViewModel : ReactiveObject
     private bool isChecking;
     private string offlineTitle = "";
     private string offlineText = "";
+    private CoraServerChoice serverChoice;
     private Uri? trovePage;
 
     public ShellViewModel(DesktopSettings settings, ICoraProbe probe, string version)
@@ -59,6 +60,7 @@ public sealed class ShellViewModel : ReactiveObject
         Version = version;
         preferences = settings.Load();
         addressText = preferences.CoraAddress ?? KnownCoraServers.Production;
+        serverChoice = KnownCoraServers.ChoiceFor(addressText);
 
         var idle = this.WhenAnyValue(x => x.IsChecking, checking => !checking);
         ConnectCommand = ReactiveCommand.CreateFromTask(ConnectAsync, idle);
@@ -105,12 +107,14 @@ public sealed class ShellViewModel : ReactiveObject
         {
             this.RaiseAndSetIfChanged(ref addressText, value);
             ConnectProblem = null;
-            RaiseServerChoice();
         }
     }
 
-    /// <summary>Which CORA the address is: production, development, or a custom one. Follows the address field.</summary>
-    public CoraServerChoice ServerChoice => KnownCoraServers.ChoiceFor(AddressText);
+    /// <summary>
+    /// Which CORA the screen points at. Set by the radio buttons, and from the saved address when the screen opens;
+    /// typing doesn't change it, so the field stays put while a custom address is typed.
+    /// </summary>
+    public CoraServerChoice ServerChoice => serverChoice;
 
     /// <summary>The Production option. Picking it fills in that CORA's address.</summary>
     public bool UsesProduction
@@ -138,8 +142,7 @@ public sealed class ShellViewModel : ReactiveObject
     public string DevelopmentHost => Host(KnownCoraServers.Development);
 
     /// <summary>
-    /// Fills the field from a preset. Custom empties a preset's address so the field is ready to type into, and keeps
-    /// anything already typed.
+    /// Picks a CORA. A preset fills in its address; Custom keeps what's in the field as a starting point to edit.
     /// </summary>
     public void PickServer(CoraServerChoice choice)
     {
@@ -147,16 +150,16 @@ public sealed class ShellViewModel : ReactiveObject
         {
             AddressText = origin;
         }
-        else if (ServerChoice != CoraServerChoice.Custom)
-        {
-            AddressText = "";
-        }
 
-        RaiseServerChoice();
+        SetServerChoice(choice);
     }
 
-    private void RaiseServerChoice()
+    /// <summary>Points the radio buttons at whatever the field holds: a preset's address shows as that preset.</summary>
+    private void SyncServerChoice() => SetServerChoice(KnownCoraServers.ChoiceFor(AddressText));
+
+    private void SetServerChoice(CoraServerChoice choice)
     {
+        serverChoice = choice;
         this.RaisePropertyChanged(nameof(ServerChoice));
         this.RaisePropertyChanged(nameof(UsesProduction));
         this.RaisePropertyChanged(nameof(UsesDevelopment));
@@ -284,10 +287,14 @@ public sealed class ShellViewModel : ReactiveObject
                     OpenTrove(origin);
                     break;
                 case ProbeResult.NoTrove:
-                    ConnectProblem = $"{Host(origin)} answered, but it doesn't serve Trove. Check the address, and that the Trove module is on in CORA.";
+                    ConnectProblem = ServerChoice == CoraServerChoice.Custom
+                        ? $"{Host(origin)} answered, but it doesn't serve Trove. Check the address, and that the Trove module is on in CORA."
+                        : $"{Host(origin)} answered, but it doesn't serve Trove. Check that the Trove module is on in CORA.";
                     break;
                 default:
-                    ConnectProblem = $"Couldn't reach {Host(origin)}. Check the address, and that this computer is on your tailnet.";
+                    ConnectProblem = ServerChoice == CoraServerChoice.Custom
+                        ? $"Couldn't reach {Host(origin)}. Check the address, and that this computer is on your tailnet."
+                        : $"Couldn't reach {Host(origin)}. Check that this computer is on your tailnet and that CORA is running.";
                     break;
             }
         }
@@ -305,6 +312,7 @@ public sealed class ShellViewModel : ReactiveObject
         }
 
         AddressText = origin;
+        SyncServerChoice();
         if (connectOverTrove)
         {
             // The web view still holds Trove where the user left it (Settings), so show it again as it is.
@@ -320,6 +328,7 @@ public sealed class ShellViewModel : ReactiveObject
     private void ShowConnect()
     {
         AddressText = preferences.CoraAddress ?? KnownCoraServers.Production;
+        SyncServerChoice();
         ConnectProblem = null;
         RaiseConnectText();
         Screen = ShellScreen.Connect;

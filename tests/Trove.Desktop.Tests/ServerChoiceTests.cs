@@ -60,30 +60,55 @@ public sealed class ServerChoiceTests : IDisposable
     });
 
     [Fact]
-    public Task Picking_custom_clears_a_preset_and_keeps_what_was_typed() => Ui.Run(async () =>
+    public Task Picking_custom_keeps_the_address_to_edit() => Ui.Run(async () =>
     {
         var shell = Shell();
         await shell.StartAsync();
 
         shell.UsesCustom = true;
-        Assert.Equal("", shell.AddressText);
-        Assert.True(shell.UsesCustom);
 
-        shell.AddressText = "http://localhost:5173";
-        shell.UsesCustom = true;
-        Assert.Equal("http://localhost:5173", shell.AddressText);
+        Assert.True(shell.UsesCustom);
+        Assert.Equal(KnownCoraServers.Production, shell.AddressText);
     });
 
     [Fact]
-    public Task Typing_a_presets_address_selects_that_preset() => Ui.Run(async () =>
+    public Task Typing_a_custom_address_keeps_custom_picked() => Ui.Run(async () =>
     {
         var shell = Shell();
         await shell.StartAsync();
         shell.UsesCustom = true;
 
-        shell.AddressText = "deep-thought.tail8adeb6.ts.net";
+        // Typed a character at a time, the address passes through a preset's host on its way to the port.
+        foreach (var typed in new[] { "cora-cortex.tail8adeb6.ts.net", "cora-cortex.tail8adeb6.ts.net:8443" })
+        {
+            shell.AddressText = typed;
+            Assert.True(shell.UsesCustom);
+        }
+    });
 
-        Assert.True(shell.UsesDevelopment);
+    [Fact]
+    public Task A_custom_address_that_is_a_preset_shows_as_that_preset_next_time() => Ui.Run(async () =>
+    {
+        var shell = Shell();
+        await shell.StartAsync();
+        shell.UsesCustom = true;
+        shell.AddressText = "deep-thought.tail8adeb6.ts.net";
+        await shell.ConnectCommand.Execute();
+
+        Assert.True(Shell().UsesDevelopment);
+    });
+
+    [Fact]
+    public Task An_unreachable_preset_doesnt_ask_to_check_an_address_it_hides() => Ui.Run(async () =>
+    {
+        probe.Result = ProbeResult.Unreachable;
+        var shell = Shell();
+        await shell.StartAsync();
+
+        await shell.ConnectCommand.Execute();
+
+        Assert.DoesNotContain("Check the address", shell.ConnectProblem);
+        Assert.Contains("tailnet", shell.ConnectProblem);
     });
 
     [Fact]

@@ -89,6 +89,7 @@ public sealed class RenderTests
         using var temp = new TempHome();
         var path = await RenderAsync("connect-unreachable.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", async shell =>
         {
+            shell.UsesCustom = true;
             shell.AddressText = "cora.example.ts.net";
             await shell.ConnectCommand.Execute();
         });
