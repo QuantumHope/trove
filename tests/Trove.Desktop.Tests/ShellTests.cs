@@ -35,6 +35,7 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
+        shell.UsesCustom = true;
         shell.AddressText = "cora.example.ts.net";
         await shell.ConnectCommand.Execute();
 
@@ -50,12 +51,14 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
+        shell.UsesCustom = true;
         shell.AddressText = "ftp://cora";
         await shell.ConnectCommand.Execute();
 
         Assert.Equal(CoraAddress.NotWeb, shell.ConnectProblem);
         Assert.Empty(probe.Checked);
 
+        shell.UsesCustom = true;
         shell.AddressText = "cora.example.ts.net";
         Assert.Null(shell.ConnectProblem);
     });
@@ -69,6 +72,7 @@ public sealed class ShellTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
+        shell.UsesCustom = true;
         shell.AddressText = Cora;
         await shell.ConnectCommand.Execute();
 
@@ -281,6 +285,7 @@ public sealed class ShellTests : IDisposable
         await shell.StartAsync();
         shell.OnNavigating(new Uri(Cora + ShellRoutes.ChangeAddress));
 
+        shell.UsesCustom = true;
         shell.AddressText = "https://other.example.ts.net";
         await shell.ConnectCommand.Execute();
 

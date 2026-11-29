@@ -71,11 +71,25 @@ public sealed class RenderTests
     });
 
     [Fact]
+    public Task Connect_screen_with_a_custom_address_renders() => Ui.Run(async () =>
+    {
+        using var temp = new TempHome();
+        var path = await RenderAsync("connect-custom.png", temp, new FakeProbe(), "dark", shell =>
+        {
+            shell.UsesCustom = true;
+            shell.AddressText = "http://localhost:5173";
+            return Task.CompletedTask;
+        });
+        Assert.True(new FileInfo(path).Length > 5_000);
+    });
+
+    [Fact]
     public Task Connect_screen_with_a_problem_renders() => Ui.Run(async () =>
     {
         using var temp = new TempHome();
         var path = await RenderAsync("connect-unreachable.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", async shell =>
         {
+            shell.UsesCustom = true;
             shell.AddressText = "cora.example.ts.net";
             await shell.ConnectCommand.Execute();
         });

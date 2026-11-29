@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Trove.Desktop.Services;
 using Trove.Desktop.ViewModels;
 
@@ -74,9 +75,13 @@ public sealed partial class MainWindow : Window
             case nameof(ShellViewModel.TrovePage) when shell.ShowsTrove:
                 ShowTrove(shell.TrovePage);
                 break;
-            case nameof(ShellViewModel.Screen) when shell.ShowsConnect:
+            case nameof(ShellViewModel.Screen) when shell.ShowsConnect && shell.UsesCustom:
                 Address.Focus();
                 Address.SelectAll();
+                break;
+            case nameof(ShellViewModel.UsesCustom) when shell.ShowsConnect && shell.UsesCustom && !Address.IsFocused:
+                // Picking Custom shows the field; wait for it to be visible before giving it the caret.
+                Dispatcher.UIThread.Post(() => Address.Focus());
                 break;
             case nameof(ShellViewModel.Theme):
                 if (Application.Current is { } app)

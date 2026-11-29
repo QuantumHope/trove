@@ -31,9 +31,25 @@
         <TextBlock Classes="h1" Text="{Binding ConnectTitle}" />
         <TextBlock Classes="muted" Text="{Binding ConnectIntro}" TextWrapping="Wrap" />
         <StackPanel Spacing="6">
-          <TextBlock Text="CORA's address" FontWeight="SemiBold" />
+          <TextBlock Text="Which CORA" FontWeight="SemiBold" />
+          <RadioButton GroupName="CoraServer" IsChecked="{Binding UsesProduction}"
+                       AutomationProperties.Name="Production CORA">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Production" />
+              <TextBlock Classes="muted" Text="{Binding ProductionHost}" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="CoraServer" IsChecked="{Binding UsesDevelopment}"
+                       AutomationProperties.Name="Development CORA">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Development" />
+              <TextBlock Classes="muted" Text="{Binding DevelopmentHost}" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="CoraServer" IsChecked="{Binding UsesCustom}" Content="Custom address"
+                       AutomationProperties.Name="Custom CORA address" />
           <TextBox x:Name="Address" Text="{Binding AddressText}" PlaceholderText="https://cora.your-tailnet.ts.net"
-                   AutomationProperties.Name="CORA's address" />
+                   IsVisible="{Binding UsesCustom}" AutomationProperties.Name="CORA's address" />
           <TextBlock Classes="error" Text="{Binding ConnectProblem}" IsVisible="{Binding HasConnectProblem}"
                      TextWrapping="Wrap" />
         </StackPanel>
