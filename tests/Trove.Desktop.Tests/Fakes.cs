@@ -22,7 +22,19 @@ internal sealed class TempHome : IDisposable
 
     public TroveHome Home { get; } = new(Path.Combine(Path.GetTempPath(), "trove-desktop-tests", Guid.NewGuid().ToString("N")));
 
-    public DesktopSettings Settings => new(Home.SettingsFile);
+    public TroveSettings Settings => new(Home.SettingsFile);
+
+    /// <summary>Writes desktop.json as a window that ran before would have left it.</summary>
+    public void Saved(string? coraAddress, bool openedTrove = false, string? theme = null)
+    {
+        var o = new System.Text.Json.Nodes.JsonObject
+        {
+            ["coraAddress"] = coraAddress,
+            ["openedTrove"] = openedTrove,
+        };
+        if (theme is not null) o["theme"] = theme;
+        File.WriteAllText(Home.SettingsFile, o.ToJsonString());
+    }
 
     public void Dispose()
     {

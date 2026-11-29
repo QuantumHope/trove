@@ -9,6 +9,12 @@ public static class ShellRoutes
 {
     public const string ChangeAddress = "/trove/desktop/change-cora-address";
 
+    /// <summary>CORA's origin as the checks here compare it: scheme, host and port, with no trailing slash.</summary>
+    public static string OriginOf(Uri origin) => origin.GetLeftPart(UriPartial.Authority);
+
+    /// <summary>Trove's page on that CORA.</summary>
+    public static Uri TrovePage(Uri origin) => new(OriginOf(origin) + "/trove/");
+
     /// <summary>The product token the window adds to its user agent, so the page knows it's inside the window.</summary>
     public static string UserAgentToken(string version) => $"TroveDesktop/{version}";
 

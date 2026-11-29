@@ -18,9 +18,8 @@
 
   <Import Project="..\..\build\HopeLabThemes.targets" />
 
-  <!-- Copy the shared themes' CSS into wwwroot/themes on every build, so Trove always wears the restored package's
-       themes (0.1.*, like the other HopeLab apps). The copies are ignored by git; change a theme in
-       MattEland.HopeLab.Shared, not here. -->
+  <!-- Copy the shared themes' CSS into wwwroot/themes on every build, so Trove always wears the themes in the
+       external/shared submodule. The copies are ignored by git; change a theme in MattEland.HopeLab.Shared, not here. -->
   <Target Name="CopyHopeLabThemes" DependsOnTargets="ResolveHopeLabThemesCssFolder" BeforeTargets="ResolveStaticWebAssetsInputs;AssignTargetPaths">
     <ItemGroup>
       <_HopeLabThemeCss Include="$(HopeLabThemesCssFolder)/*.css" />

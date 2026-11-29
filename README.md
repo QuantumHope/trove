@@ -27,7 +27,7 @@ the date. Each CORA account has its own board.
 native window, so Trove gets its own icon and taskbar entry. The first start asks which CORA to use: Production
 (`cora-cortex.tail8adeb6.ts.net`), Development (`deep-thought.tail8adeb6.ts.net`) or a custom address, such as a local
 `http://localhost:5173`. It starts on Production and checks that CORA serves Trove there. Change it later under
-**Settings → This window → Change CORA address…** in Trove. Links to CORA's own pages, such as Admin → Modules, open
+**Settings → This window → Change CORA address…** in Trove, which opens the window's **Change server** screen. Links to CORA's own pages, such as Admin → Modules, open
 in your usual browser, so the window stays on Trove.
 
 When CORA can't be reached, the window still opens Trove and shows the last board it saw, with a strip under the header
@@ -36,7 +36,12 @@ copy, so the window says CORA can't be reached and offers **Try again**.
 
 ![The window's connect screen](docs/screenshots/desktop/connect-dark.png)
 
+The window's shell, themes and connect screen come from
+[MattEland.HopeLab.Shared](https://github.com/QuantumHope/MattEland.HopeLab.Shared), which sits in `external/shared`
+as a git submodule. Clone with `--recurse-submodules`, or fetch it once in an existing clone:
+
 ```bash
+git submodule update --init
 dotnet run --project src/Trove.Desktop
 ```
 

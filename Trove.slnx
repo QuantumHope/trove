@@ -1,7 +1,4 @@
 <Solution>
-  <Folder Name="/build/">
-    <Project Path="build/HopeLabThemes/HopeLabThemes.csproj" />
-  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Trove.Core/Trove.Core.csproj" />
     <Project Path="src/Trove.UI/Trove.UI.csproj" />

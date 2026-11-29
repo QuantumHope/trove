@@ -15,10 +15,14 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Controls.WebView" />
-    <PackageReference Include="MattEland.HopeLab.Themes" />
-    <PackageReference Include="MattEland.HopeLab.Common" />
     <PackageReference Include="ReactiveUI" />
     <PackageReference Include="ReactiveUI.Avalonia" />
+  </ItemGroup>
+  <!-- The shared HopeLab libraries come from the external/shared submodule (the README has the one step a
+       fresh clone needs), so a change to them lands together with the Trove change that needs it. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\shared\src\MattEland.HopeLab.Avalonia\MattEland.HopeLab.Avalonia.csproj" />
+    <ProjectReference Include="..\..\external\shared\src\MattEland.HopeLab.Avalonia.Connect\MattEland.HopeLab.Avalonia.Connect.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
