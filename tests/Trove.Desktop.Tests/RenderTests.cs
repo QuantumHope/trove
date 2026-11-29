@@ -105,6 +105,9 @@ public sealed class RenderTests
         var path = await RenderAsync("change-address.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", async shell =>
         {
             await shell.Connect.ChangeServerCommand.Execute();
+            // Reached from the offline screen, so Cancel goes back to Try again.
+            Assert.True(shell.Connect.CanCancel);
+            Assert.Equal("Change server", shell.Connect.ConnectTitle);
         });
         Assert.True(new FileInfo(path).Length > 5_000);
     });

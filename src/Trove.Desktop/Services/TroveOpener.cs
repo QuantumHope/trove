@@ -16,18 +16,22 @@ public sealed class TroveOpener(ICoraProbe probe, TroveSettings settings) : ISer
     public async Task<OpenResult<TroveSession>> OpenAsync(Uri origin, CancellationToken cancellationToken)
     {
         var host = origin.Authority;
+        // A picked server's address is hidden on the screen, so only a typed one is worth checking.
+        var typed = !KnownCoraServers.Presets.Any(p => ServerAddress.SameOrigin(p.Origin, origin));
         switch (await probe.CheckAsync(ShellRoutes.OriginOf(origin), cancellationToken))
         {
             case ProbeResult.Ready:
                 return OpenResult<TroveSession>.Opened(new TroveSession(origin, FromSavedCopy: false));
             case ProbeResult.NoTrove:
-                return OpenResult<TroveSession>.Refused(
-                    $"{host} answered, but it doesn't serve Trove. Check the address, and that the Trove module is on in CORA.");
+                return OpenResult<TroveSession>.Refused(typed
+                    ? $"{host} answered, but it doesn't serve Trove. Check the address, and that the Trove module is on in CORA."
+                    : $"{host} answered, but it doesn't serve Trove. Check that the Trove module is on in CORA.");
             default:
                 return ServerAddress.SameOrigin(origin, settings.Saved) && settings.OpenedTrove
                     ? OpenResult<TroveSession>.Opened(new TroveSession(origin, FromSavedCopy: true))
-                    : OpenResult<TroveSession>.Unreachable(
-                        $"Couldn't reach {host}, and this window has no saved copy of Trove from there yet. Check that this computer is on your tailnet and that CORA is running.");
+                    : OpenResult<TroveSession>.Unreachable(typed
+                        ? $"Couldn't reach {host}, and this window has no saved copy of Trove from there yet. Check the address, and that this computer is on your tailnet."
+                        : $"Couldn't reach {host}, and this window has no saved copy of Trove from there yet. Check that this computer is on your tailnet and that CORA is running.");
         }
     }
 }

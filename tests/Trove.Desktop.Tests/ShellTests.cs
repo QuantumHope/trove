@@ -65,7 +65,7 @@ public sealed class ShellTests : IDisposable
     });
 
     [Theory]
-    [InlineData(ProbeResult.Unreachable, "Couldn't reach cora.example.ts.net, and this window has no saved copy of Trove from there yet. Check that this computer is on your tailnet and that CORA is running.")]
+    [InlineData(ProbeResult.Unreachable, "Couldn't reach cora.example.ts.net, and this window has no saved copy of Trove from there yet. Check the address, and that this computer is on your tailnet.")]
     [InlineData(ProbeResult.NoTrove, "cora.example.ts.net answered, but it doesn't serve Trove. Check the address, and that the Trove module is on in CORA.")]
     public Task An_address_that_doesnt_work_stays_on_the_connect_screen_and_says_why(ProbeResult result, string problem) => Ui.Run(async () =>
     {

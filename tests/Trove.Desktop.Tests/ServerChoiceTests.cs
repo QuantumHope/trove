@@ -105,6 +105,19 @@ public sealed class ServerChoiceTests : IDisposable
     });
 
     [Fact]
+    public Task A_preset_without_trove_doesnt_ask_to_check_an_address_it_hides() => Ui.Run(async () =>
+    {
+        probe.Result = ProbeResult.NoTrove;
+        var shell = Shell();
+        await shell.StartAsync();
+
+        await shell.Connect.ConnectCommand.Execute();
+
+        Assert.DoesNotContain("Check the address", shell.Connect.ConnectProblem);
+        Assert.Contains("Trove module", shell.Connect.ConnectProblem);
+    });
+
+    [Fact]
     public Task An_unreachable_preset_doesnt_ask_to_check_an_address_it_hides() => Ui.Run(async () =>
     {
         probe.Result = ProbeResult.Unreachable;
