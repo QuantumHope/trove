@@ -255,7 +255,7 @@ public sealed class ShellTests : IDisposable
     });
 
     [Fact]
-    public Task Cancel_after_offline_loads_trove_again() => Ui.Run(async () =>
+    public Task Cancel_after_offline_goes_back_to_the_offline_screen_and_try_again_loads_trove() => Ui.Run(async () =>
     {
         temp.Saved(Cora, openedTrove: true);
         var shell = Shell();
@@ -265,7 +265,11 @@ public sealed class ShellTests : IDisposable
 
         await shell.Connect.ChangeServerCommand.Execute();
         await shell.Connect.CancelCommand.Execute();
+        Assert.True(shell.Connect.ShowsOffline);
+        Assert.Equal(1, shell.PageLoads);
 
+        probe.Result = ProbeResult.Ready;
+        await shell.Connect.RetryCommand.Execute();
         Assert.True(shell.Connect.ShowsMain);
         Assert.Equal(2, shell.PageLoads);
     });

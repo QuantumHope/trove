@@ -1,4 +1,3 @@
-using System.Reactive.Linq;
 using MattEland.HopeLab.Avalonia.Connect;
 using MattEland.HopeLab.Avalonia.ViewModels;
 using ReactiveUI;
@@ -34,7 +33,6 @@ public sealed class ShellViewModel : ViewModelBase
     private readonly ICoraProbe probe;
     private Uri? trovePage;
     private int pageLoads;
-    private bool offlineSinceLoad;
     private string theme;
 
     public ShellViewModel(TroveSettings settings, ICoraProbe probe, string version)
@@ -56,13 +54,6 @@ public sealed class ShellViewModel : ViewModelBase
             settings,
             new TroveOpener(probe, settings));
         Connect.Opened += (session, _) => OpenTrove(session.Origin);
-        Connect.WhenAnyValue(c => c.Screen).Where(s => s == ConnectScreen.Offline).Subscribe(_ => offlineSinceLoad = true);
-        // Cancel on the connect screen after Trove failed to load: the web view holds the failed page, so load Trove
-        // again rather than show it as it is. (Cancel after Change CORA address keeps Trove where it was.)
-        Connect.CancelCommand.Subscribe(_ =>
-        {
-            if (offlineSinceLoad && Connect.ShowsMain && Connect.Origin is { } origin) OpenTrove(origin);
-        });
         theme = settings.Theme;
     }
 
@@ -95,7 +86,6 @@ public sealed class ShellViewModel : ViewModelBase
 
     private void OpenTrove(Uri origin)
     {
-        offlineSinceLoad = false;
         TrovePage = ShellRoutes.TrovePage(origin);
         PageLoads++;
         this.RaisePropertyChanged(nameof(CoraOrigin));
