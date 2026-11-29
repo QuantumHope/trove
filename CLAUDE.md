@@ -40,18 +40,20 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `ShellViewModel` holds the whole flow and `MainWindow.axaml.cs` only wires the web view to it. It adds
   `TroveDesktop/<version>` to the user agent, which `Trove.UI`'s `DesktopShell` reads (`desktop.js`) to show the
   "This window" card on Settings. That card links to `desktop/change-cora-address`; the window catches the link
-  (`ShellRoutes.ChangeAddress`) and shows its connect screen. Keep the two paths in step. The connect screen offers
-  the two tailnet CORAs in `KnownCoraServers` or a custom address; `ServerChoice` is its own state, set by the radio
-  buttons and, when the screen opens, from the saved address, so typing never flips it while the field is in use. Settings live in
-  `~/.trove/desktop.json` (`TROVE_HOME` moves the folder); the web view's storage, with the saved board, in
-  `~/.trove/webview`. Links that open a new tab go to the system browser.
+  (`ShellRoutes.ChangeAddress`) and shows its connect screen. Keep the two paths in step. The connect, starting and
+  offline screens are `ConnectFlow<TroveSession>` and `ConnectView` from Shared's `MattEland.HopeLab.Avalonia.Connect`;
+  Trove supplies only `TroveOpener` (what CORA's answer means for Trove, and when a saved copy may open offline),
+  `TroveSettings` (the `IServerAddressStore`) and the two tailnet CORAs in `KnownCoraServers`. Fix a connect-flow bug in
+  Shared, not here. Settings live in `~/.trove/desktop.json` (`TROVE_HOME` moves the folder; keys `coraAddress`, `theme`,
+  `openedTrove`); the web view's storage, with the saved board, in `~/.trove/webview`. Links that open a new tab go to
+  the system browser.
 - Offline: `service-worker.js` answers a failed `/api/` read from its last copy and marks it with `X-Trove-Saved-At`.
   `ConnectionHandler` (under `CoraApiHandler`) feeds `ConnectionStatus`, which `OfflineBanner` shows under the header,
   and turns "Failed to fetch" into a sentence. This works for the phone PWA too.
 - `src/Trove.Core` holds the model and the rules that need no UI (watch states, star ratings, the full-game title
   filter, what a move does to the rating and watched date). CORA's module keeps a copy of the wire types and rules; keep
   the two in step.
-- `tests/Trove.Tests` covers the theme catalog against the shared package, the layout and the board with bUnit, and the
+- `tests/Trove.Tests` covers the theme catalog against Shared's CSS, the layout and the board with bUnit, and the
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens
   headlessly to PNGs (`RenderTests`).
 
@@ -70,13 +72,16 @@ These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab 
 
 ## Themes
 
-Trove wears the shared HopeLab themes from `MattEland.HopeLab.Themes` (0.1.*, like the other apps). That package is an
-Avalonia library, so it is restored by `build/HopeLabThemes`, a project of its own that nothing references, and
-`build/HopeLabThemes.targets` copies its `css/` folder into `src/Trove.UI/wwwroot/themes/` on every build (git-ignored).
+Trove takes everything shared from `MattEland.HopeLab.Shared`, a git submodule in `external/shared` (picked by the
+user on Nov 29, 2026 over NuGet packages). A fresh clone needs `git submodule update --init`; a CI job needs
+`submodules: recursive`. The desktop window references Shared's `MattEland.HopeLab.Avalonia` (themes, styles, theme
+service) and `MattEland.HopeLab.Avalonia.Connect` as projects, and `build/HopeLabThemes.targets` copies Shared's
+`tokens/css` into `src/Trove.UI/wwwroot/themes/` on every build (git-ignored).
 
-- Change a theme in `MattEland.HopeLab.Shared`, never in the copied CSS.
-- `src/Trove.UI/Theming/ThemeCatalog.cs` mirrors the package's catalog (which a web app can't load).
-  `ThemeCatalogTests` fails when the package gains, renames or drops a theme; update the list to match.
+- Change a theme or the connect flow in `MattEland.HopeLab.Shared`, never in the copied CSS or here. Then move the
+  submodule to the new Shared commit (`git -C external/shared checkout <commit>` and commit `external/shared`).
+- `src/Trove.UI/Theming/ThemeCatalog.cs` mirrors Shared's catalog (which a web app can't load).
+  `ThemeCatalogTests` fails when Shared gains, renames or drops a theme; update the list to match.
 - Style with the tokens (`--surface-*`, `--text-*`, `--accent-*`, `--border-*`, `--font-*`, `--type-*`, `--space-*`) in
   `src/Trove.UI/wwwroot/trove.css`. Don't hard-code colours, or one of the 24 themes will break.
 - The shell and picker follow CORA's: the main areas as a tab strip in the header (a bottom bar below 768px), and a
@@ -84,7 +89,7 @@ Avalonia library, so it is restored by `build/HopeLabThemes`, a project of its o
   `data-theme`). `ThemePreference.cs` holds the rules; `ThemeToggle`, `ThemeList` and `ThemeThumbnail` draw them.
 - The choice is kept in `localStorage` (`trove.theme`; nothing stored means System, which follows the device between
   Light and Dark) and applied by `theme.js` in `<head>` before first paint.
-- The themes name faces (Inter, JetBrains Mono, VT323 and others) that the package carries only inside its Avalonia
+- The themes name faces (Inter, JetBrains Mono, VT323 and others) that Shared carries only inside its Avalonia
   library, so the browser falls back to whatever the device has.
 
 ## Screenshots

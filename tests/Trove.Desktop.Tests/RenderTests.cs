@@ -28,7 +28,7 @@ public sealed class RenderTests
 
     private static async Task<string> RenderAsync(string name, TempHome temp, FakeProbe probe, string theme, Func<ShellViewModel, Task>? act = null)
     {
-        WindowTheme.Apply(Application.Current!, theme);
+        ((App)Application.Current!).Themes!.Apply(theme);
         var shell = new ShellViewModel(temp.Settings, probe, "0.1.0");
         var window = new MainWindow(temp.Home) { Width = 1100, Height = 720, DataContext = shell };
         window.Show();
@@ -76,8 +76,8 @@ public sealed class RenderTests
         using var temp = new TempHome();
         var path = await RenderAsync("connect-custom.png", temp, new FakeProbe(), "dark", shell =>
         {
-            shell.UsesCustom = true;
-            shell.AddressText = "http://localhost:5173";
+            shell.Connect.Choice = shell.Connect.Choices[^1];
+            shell.Connect.AddressText = "http://localhost:5173";
             return Task.CompletedTask;
         });
         Assert.True(new FileInfo(path).Length > 5_000);
@@ -89,9 +89,9 @@ public sealed class RenderTests
         using var temp = new TempHome();
         var path = await RenderAsync("connect-unreachable.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", async shell =>
         {
-            shell.UsesCustom = true;
-            shell.AddressText = "cora.example.ts.net";
-            await shell.ConnectCommand.Execute();
+            shell.Connect.Choice = shell.Connect.Choices[^1];
+            shell.Connect.AddressText = "cora.example.ts.net";
+            await shell.Connect.ConnectCommand.Execute();
         });
         Assert.True(new FileInfo(path).Length > 5_000);
     });
@@ -101,11 +101,10 @@ public sealed class RenderTests
     {
         using var temp = new TempHome();
         // Offline with no saved copy, so the web view (which needs a real platform) is never made.
-        await temp.Settings.SaveAsync(new DesktopPreferences(Cora));
-        var path = await RenderAsync("change-address.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", shell =>
+        temp.Saved(Cora);
+        var path = await RenderAsync("change-address.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark", async shell =>
         {
-            shell.ChangeAddressCommand.Execute().Subscribe();
-            return Task.CompletedTask;
+            await shell.Connect.ChangeServerCommand.Execute();
         });
         Assert.True(new FileInfo(path).Length > 5_000);
     });
@@ -114,7 +113,7 @@ public sealed class RenderTests
     public Task Offline_screen_renders() => Ui.Run(async () =>
     {
         using var temp = new TempHome();
-        await temp.Settings.SaveAsync(new DesktopPreferences(Cora));
+        temp.Saved(Cora);
         var path = await RenderAsync("offline.png", temp, new FakeProbe(ProbeResult.Unreachable), "dark");
         Assert.True(new FileInfo(path).Length > 5_000);
     });

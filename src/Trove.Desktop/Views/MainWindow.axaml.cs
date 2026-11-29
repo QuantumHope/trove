@@ -3,7 +3,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
-using Avalonia.Threading;
 using Trove.Desktop.Services;
 using Trove.Desktop.ViewModels;
 
@@ -71,24 +70,11 @@ public sealed partial class MainWindow : Window
 
         switch (e.PropertyName)
         {
-            case nameof(ShellViewModel.Screen) when shell.ShowsTrove && !shell.KeepsPage:
-            case nameof(ShellViewModel.TrovePage) when shell.ShowsTrove:
+            case nameof(ShellViewModel.PageLoads):
                 ShowTrove(shell.TrovePage);
                 break;
-            case nameof(ShellViewModel.Screen) when shell.ShowsConnect && shell.UsesCustom:
-                Address.Focus();
-                Address.SelectAll();
-                break;
-            case nameof(ShellViewModel.UsesCustom) when shell.ShowsConnect && shell.UsesCustom && !Address.IsFocused:
-                // Picking Custom shows the field; wait for it to be visible before giving it the caret.
-                Dispatcher.UIThread.Post(() => Address.Focus());
-                break;
             case nameof(ShellViewModel.Theme):
-                if (Application.Current is { } app)
-                {
-                    WindowTheme.Apply(app, shell.Theme);
-                }
-
+                (Application.Current as App)?.Themes?.Apply(shell.Theme);
                 break;
         }
     }
@@ -188,7 +174,7 @@ public sealed partial class MainWindow : Window
                 }
 
                 // A first visit saves its files a moment after loading: ask until it says so, or another load starts.
-                for (var i = 0; e.IsSuccess && !saved && i < SavedChecks && load == loads && shell.ShowsTrove; i++)
+                for (var i = 0; e.IsSuccess && !saved && i < SavedChecks && load == loads && shell.Connect.ShowsMain; i++)
                 {
                     await Task.Delay(SavedCheckEvery);
                     if (load == loads && await ReadScriptAsync(view, SavedScript) == "yes")

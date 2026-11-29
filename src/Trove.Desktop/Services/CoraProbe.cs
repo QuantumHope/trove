@@ -35,7 +35,7 @@ public sealed class CoraProbe(HttpClient http) : ICoraProbe
         timeout.CancelAfter(Timeout);
         try
         {
-            using var response = await http.GetAsync(new Uri(CoraAddress.TrovePage(origin), "manifest.webmanifest"), timeout.Token);
+            using var response = await http.GetAsync(new Uri(ShellRoutes.TrovePage(new Uri(origin)), "manifest.webmanifest"), timeout.Token);
             if ((int)response.StatusCode is 502 or 503 or 504
                 && response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
             {

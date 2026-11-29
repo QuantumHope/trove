@@ -13,17 +13,14 @@ public sealed class ServerChoiceTests : IDisposable
 
     private ShellViewModel Shell() => new(temp.Settings, probe, "0.1.0");
 
-    [Theory]
-    [InlineData("https://cora-cortex.tail8adeb6.ts.net", CoraServerChoice.Production)]
-    [InlineData("cora-cortex.tail8adeb6.ts.net", CoraServerChoice.Production)]
-    [InlineData("HTTPS://CORA-CORTEX.tail8adeb6.ts.net/trove/", CoraServerChoice.Production)]
-    [InlineData("https://deep-thought.tail8adeb6.ts.net", CoraServerChoice.Development)]
-    [InlineData("deep-thought.tail8adeb6.ts.net/trove", CoraServerChoice.Development)]
-    [InlineData("http://localhost:5173", CoraServerChoice.Custom)]
-    [InlineData("https://cora-cortex.tail8adeb6.ts.net:8443", CoraServerChoice.Custom)]
-    [InlineData("", CoraServerChoice.Custom)]
-    public void An_address_is_the_preset_it_names(string address, CoraServerChoice choice) =>
-        Assert.Equal(choice, KnownCoraServers.ChoiceFor(address));
+    [Fact]
+    public void The_connect_screen_offers_both_coras_then_another_server()
+    {
+        var shell = Shell();
+
+        Assert.Equal(["Production", "Development", "Another server"], shell.Connect.Choices.Select(c => c.Name));
+        Assert.Equal("cora-cortex.tail8adeb6.ts.net", shell.Connect.Choices[0].Description);
+    }
 
     [Fact]
     public Task Nothing_saved_starts_on_production() => Ui.Run(async () =>
@@ -31,20 +28,30 @@ public sealed class ServerChoiceTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        Assert.True(shell.UsesProduction);
-        Assert.Equal(KnownCoraServers.Production, shell.AddressText);
+        Assert.Equal("Production", shell.Connect.Choice!.Name);
+        Assert.Equal(KnownCoraServers.Production, shell.Connect.AddressText);
+        Assert.False(shell.Connect.ShowsAddressBox);
     });
+
+    [Theory]
+    [InlineData("https://deep-thought.tail8adeb6.ts.net")]
+    [InlineData("HTTPS://DEEP-THOUGHT.tail8adeb6.ts.net/trove/")]
+    public void A_saved_development_address_shows_as_development(string saved)
+    {
+        temp.Saved(saved);
+
+        Assert.Equal("Development", Shell().Connect.Choice!.Name);
+    }
 
     [Fact]
-    public Task A_saved_development_address_shows_as_development() => Ui.Run(async () =>
+    public void A_saved_address_on_another_port_is_another_server()
     {
-        await temp.Settings.SaveAsync(new DesktopPreferences(CoraAddress: KnownCoraServers.Development));
-        var shell = Shell();
+        temp.Saved("https://cora-cortex.tail8adeb6.ts.net:8443");
 
-        Assert.True(shell.UsesDevelopment);
-        Assert.False(shell.UsesProduction);
-        Assert.False(shell.UsesCustom);
-    });
+        var shell = Shell();
+        Assert.True(shell.Connect.Choice!.IsCustom);
+        Assert.True(shell.Connect.ShowsAddressBox);
+    }
 
     [Fact]
     public Task Picking_a_preset_fills_in_its_address() => Ui.Run(async () =>
@@ -52,37 +59,36 @@ public sealed class ServerChoiceTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        shell.UsesDevelopment = true;
+        shell.Connect.Choice = shell.Connect.Choices[1];
 
-        Assert.Equal(KnownCoraServers.Development, shell.AddressText);
-        Assert.True(shell.UsesDevelopment);
-        Assert.False(shell.UsesProduction);
+        Assert.Equal(KnownCoraServers.Development, shell.Connect.AddressText);
     });
 
     [Fact]
-    public Task Picking_custom_keeps_the_address_to_edit() => Ui.Run(async () =>
+    public Task Picking_another_server_keeps_the_address_to_edit() => Ui.Run(async () =>
     {
         var shell = Shell();
         await shell.StartAsync();
 
-        shell.UsesCustom = true;
+        shell.Connect.Choice = shell.Connect.Choices[^1];
 
-        Assert.True(shell.UsesCustom);
-        Assert.Equal(KnownCoraServers.Production, shell.AddressText);
+        Assert.True(shell.Connect.ShowsAddressBox);
+        Assert.Equal(KnownCoraServers.Production, shell.Connect.AddressText);
     });
 
     [Fact]
-    public Task Typing_a_custom_address_keeps_custom_picked() => Ui.Run(async () =>
+    public Task Typing_a_custom_address_keeps_another_server_picked() => Ui.Run(async () =>
     {
         var shell = Shell();
         await shell.StartAsync();
-        shell.UsesCustom = true;
+        shell.Connect.Choice = shell.Connect.Choices[^1];
 
         // Typed a character at a time, the address passes through a preset's host on its way to the port.
         foreach (var typed in new[] { "cora-cortex.tail8adeb6.ts.net", "cora-cortex.tail8adeb6.ts.net:8443" })
         {
-            shell.AddressText = typed;
-            Assert.True(shell.UsesCustom);
+            shell.Connect.AddressText = typed;
+            Assert.True(shell.Connect.Choice!.IsCustom);
+            Assert.True(shell.Connect.ShowsAddressBox);
         }
     });
 
@@ -91,11 +97,11 @@ public sealed class ServerChoiceTests : IDisposable
     {
         var shell = Shell();
         await shell.StartAsync();
-        shell.UsesCustom = true;
-        shell.AddressText = "deep-thought.tail8adeb6.ts.net";
-        await shell.ConnectCommand.Execute();
+        shell.Connect.Choice = shell.Connect.Choices[^1];
+        shell.Connect.AddressText = "deep-thought.tail8adeb6.ts.net";
+        await shell.Connect.ConnectCommand.Execute();
 
-        Assert.True(Shell().UsesDevelopment);
+        Assert.Equal("Development", Shell().Connect.Choice!.Name);
     });
 
     [Fact]
@@ -105,10 +111,10 @@ public sealed class ServerChoiceTests : IDisposable
         var shell = Shell();
         await shell.StartAsync();
 
-        await shell.ConnectCommand.Execute();
+        await shell.Connect.ConnectCommand.Execute();
 
-        Assert.DoesNotContain("Check the address", shell.ConnectProblem);
-        Assert.Contains("tailnet", shell.ConnectProblem);
+        Assert.DoesNotContain("Check the address", shell.Connect.ConnectProblem);
+        Assert.Contains("tailnet", shell.Connect.ConnectProblem);
     });
 
     [Fact]
@@ -116,11 +122,11 @@ public sealed class ServerChoiceTests : IDisposable
     {
         var shell = Shell();
         await shell.StartAsync();
-        shell.UsesDevelopment = true;
+        shell.Connect.Choice = shell.Connect.Choices[1];
 
-        await shell.ConnectCommand.Execute();
+        await shell.Connect.ConnectCommand.Execute();
 
-        Assert.Equal(KnownCoraServers.Development, temp.Settings.Load().CoraAddress);
-        Assert.Contains(KnownCoraServers.Development, probe.Checked);
+        Assert.Equal(new Uri(KnownCoraServers.Development), temp.Settings.Saved);
+        Assert.Contains("https://deep-thought.tail8adeb6.ts.net", probe.Checked);
     });
 }
