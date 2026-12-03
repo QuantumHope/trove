@@ -375,8 +375,14 @@
         message = null;
         try
         {
-            var result = await Library.AddAsync(request);
+            var result = await Library.AddAsync(request with { Today = Today });
             Board = Board! with { Books = [result.Book, .. Board.Books.Where(b => b.Id != result.Book.Id)] };
+            // The result now reads "In {column}" instead of offering Add again.
+            if (search is not null && result.Book.WorkKey is { } work)
+            {
+                search = search with { Results = [.. search.Results.Select(r => r.WorkKey == work ? r with { SavedId = result.Book.Id } : r)] };
+            }
+
             tab = result.Book.State;
             var book = result.Book;
             notice = result.AlreadySaved
@@ -435,7 +441,8 @@
                 await PutAsync(before.Id, to);
             }
 
-            if (stars != before.Rating && (stars is not null || !moving))
+            // "No rating" takes an earlier rating off, as the dialog says.
+            if (stars != before.Rating)
             {
                 var rated = await Library.RateAsync(before.Id, stars);
                 Replace(rated);
@@ -471,14 +478,16 @@
         Replace(await Library.MoveAsync(id, new MoveBookRequest(state, Today)));
 
     // Back to the column it was in, with its rating. Moving out of Done "today" takes back a read made today, and moving
-    // back into Done gives it back its last day.
+    // back into Done gives it back its last day; a book that was in Done with no finish day goes back without one.
     private async Task PutBackAsync(Book before)
     {
         var now = Board!.Books.FirstOrDefault(b => b.Id == before.Id);
         if (now is not null && now.State != before.State)
         {
-            var day = before.State == BookState.Done && before.Reads.Count > 0 ? before.Reads[0] : Today;
-            Replace(await Library.MoveAsync(before.Id, new MoveBookRequest(before.State, day)));
+            var request = before.State == BookState.Done && before.Reads.Count == 0
+                ? new MoveBookRequest(before.State, KeepReads: true)
+                : new MoveBookRequest(before.State, before.State == BookState.Done ? before.Reads[0] : Today);
+            Replace(await Library.MoveAsync(before.Id, request));
         }
 
         if (now is not null && now.Rating != before.Rating)
@@ -501,8 +510,17 @@
         {
             notice = new Notice($"Removed {book.Title}", Undo: () => SaveAsync(async () =>
             {
-                var back = await BookRestore.RestoreAsync(Library, book);
-                Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                try
+                {
+                    var back = await BookRestore.RestoreAsync(Library, book);
+                    Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                }
+                catch (BookRestoreIncompleteException ex)
+                {
+                    // Show the book as far as it got back, and say what to check.
+                    Board = Board! with { Books = [ex.Restored, .. Board.Books.Where(b => b.Id != ex.Restored.Id)] };
+                    throw;
+                }
             }));
         }
     }

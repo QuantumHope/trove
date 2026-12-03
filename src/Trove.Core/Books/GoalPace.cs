@@ -20,7 +20,7 @@ public sealed record GoalPace(int Finished, int Target, double Expected, int Ahe
         var days = DateTime.IsLeapYear(year) ? 366 : 365;
         var fraction = today.Year < year ? 0 : today.Year > year ? 1 : (today.DayNumber - first.DayNumber + 1) / (double)days;
         var expected = target * fraction;
-        return new GoalPace(finished, target, expected, (int)Math.Round(finished - expected), fraction);
+        return new GoalPace(finished, target, expected, (int)Math.Round(finished - expected, MidpointRounding.AwayFromZero), fraction);
     }
 
     /// <summary>"On pace", "2 books ahead", "1 book behind", or "Goal reached".</summary>

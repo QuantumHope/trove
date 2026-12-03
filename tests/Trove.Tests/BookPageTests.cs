@@ -61,6 +61,71 @@ public sealed class BookBoardTests : BunitContext
         Assert.Equal(BookState.ReadNext, added.State);
         Assert.Contains("Added Piranesi to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
         Assert.Contains("Piranesi", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+        Assert.Equal(DecemberClock.Today, added.Today);
+        Assert.Contains("In Up next", page.Find("[data-work=OL20044034W]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("[data-work=OL20044034W] .trove-book-add"));
+    }
+
+    [Fact]
+    public void Finishing_with_no_rating_takes_an_earlier_rating_off()
+    {
+        library.Books.Add(FakeBookLibrary.Make("rated", "Rated Early", ["Author"], BookState.Reading, rating: 3m));
+        var page = Render<Books>();
+
+        page.Find("[data-book=rated] .trove-book-forward").Click();
+        page.FindAll(".trove-dialog-actions button").Single(b => b.TextContent == "No rating").Click();
+
+        var book = library.Books.Single(b => b.Id == "rated");
+        Assert.Equal(BookState.Done, book.State);
+        Assert.Null(book.Rating);
+    }
+
+    [Fact]
+    public void Undo_puts_a_book_back_in_done_without_inventing_a_finish_day()
+    {
+        library.Books.Add(FakeBookLibrary.Make("undated", "No Date Read", ["Author"], BookState.Done));
+        var page = Render<Books>();
+
+        page.Find("[data-book=undated] .trove-menu-button").Click();
+        page.FindAll("[data-book=undated] [role=menuitem]").First(b => b.TextContent.Contains("In progress", StringComparison.Ordinal)).Click();
+        page.Find(".trove-undo button").Click();
+
+        var book = library.Books.Single(b => b.Id == "undated");
+        Assert.Equal(BookState.Done, book.State);
+        Assert.Empty(book.Reads);
+        Assert.True(library.Moves.Last().Request.KeepReads);
+    }
+
+    [Fact]
+    public void Undoing_a_remove_of_a_finished_book_with_no_dates_brings_it_back_with_none()
+    {
+        library.Books.Add(FakeBookLibrary.Make("undated", "No Date Read", ["Author"], BookState.Done, workKey: "OL9W"));
+        var page = Render<Books>();
+
+        page.Find("[data-book=undated] .trove-menu-button").Click();
+        page.Find("[data-book=undated] .trove-book-remove").Click();
+        page.Find(".trove-undo button").Click();
+
+        var back = library.Books.Single(b => b.Title == "No Date Read");
+        Assert.Equal(BookState.Done, back.State);
+        Assert.Empty(back.Reads);
+    }
+
+    [Fact]
+    public void An_undo_of_a_remove_that_stops_partway_shows_the_book_and_says_what_to_check()
+    {
+        library.Books.Add(FakeBookLibrary.Make("twice", "Read Twice", ["Author"], BookState.Done, workKey: "OL1W",
+            reads: [new DateOnly(2026, 5, 1)], rating: 4m));
+        var page = Render<Books>();
+        page.Find("[data-book=twice] .trove-menu-button").Click();
+        page.Find("[data-book=twice] .trove-book-remove").Click();
+
+        library.MoveFailure = new HttpRequestException("CORA didn't answer.");
+        page.Find(".trove-undo button").Click();
+
+        var back = library.Books.Single(b => b.Title == "Read Twice");
+        Assert.Single(page.FindAll($"[data-book={back.Id}]"));
+        Assert.Contains("Read Twice is back, but not all of it saved", page.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -270,5 +335,26 @@ public sealed class GoalsPageTests : BunitContext
         Assert.Contains("Old Favourite", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain("The Hobbit", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
         Assert.Equal("2 books short of the goal.", page.Find(".trove-goal-line").TextContent);
+    }
+}
+
+public sealed class HttpBookLibraryTests
+{
+    [Fact]
+    public async Task A_404_on_import_or_goals_says_the_module_is_older_and_on_one_book_that_it_has_gone()
+    {
+        var library = new Trove.UI.Books.HttpBookLibrary(new HttpClient(new NotFound()) { BaseAddress = new Uri("http://localhost/trove/") });
+
+        var import = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            library.ImportAsync(new ImportBooksRequest(BookSource.Goodreads, [new ImportBookRow("Dune", ["Frank Herbert"], BookState.New)])));
+        Assert.Contains("doesn't have books yet", import.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => library.SetGoalAsync(2026, 12));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => library.RateAsync("gone", 3m));
+    }
+
+    private sealed class NotFound : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 }

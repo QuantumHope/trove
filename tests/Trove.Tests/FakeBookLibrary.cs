@@ -70,16 +70,24 @@ internal sealed class FakeBookLibrary : IBookLibrary
 
         var book = new Book($"b{next++}", request.Title, request.Authors ?? [], request.FirstPublishYear, request.CoverId, request.WorkKey,
             request.Isbn, request.Pages, BookState.New, null, request.Owned ?? [], [], Added, BookMatch.Pending);
-        book = Moved(book, request.State, new DateOnly(2026, 12, 3));
+        book = Moved(book, request.State, request.Today ?? new DateOnly(2026, 12, 3));
         Books.Insert(0, book);
         return Task.FromResult(new AddBookResult(book, false));
     }
 
+    /// <summary>When set, every move fails with it, as a dropped connection would.</summary>
+    public Exception? MoveFailure { get; set; }
+
     public Task<Book> MoveAsync(string id, MoveBookRequest request, CancellationToken cancellationToken = default)
     {
         Moves.Add((id, request));
+        if (MoveFailure is not null)
+        {
+            throw MoveFailure;
+        }
+
         var book = Find(id);
-        var moved = Moved(book, request.State, request.Today ?? new DateOnly(2026, 12, 3));
+        var moved = request.KeepReads ? book with { State = request.State } : Moved(book, request.State, request.Today ?? new DateOnly(2026, 12, 3));
         Replace(moved);
         return Task.FromResult(moved);
     }

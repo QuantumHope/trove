@@ -13,29 +13,42 @@ public static class BookRestore
             cancellationToken);
         var back = added.Book;
 
-        // Each move into Done records the day it's given; a move out of Done takes back only a read on the day it's
-        // given, so moving out "on" a day with no read keeps them all. Oldest first, ending where the book was.
-        var never = DateOnly.MinValue;
-        var reads = book.Reads.OrderBy(d => d).ToList();
-        for (var i = 0; i < reads.Count; i++)
+        try
         {
-            back = await library.MoveAsync(back.Id, new MoveBookRequest(BookState.Done, reads[i]), cancellationToken);
-            if (i < reads.Count - 1 || book.State != BookState.Done)
+            // Each move into Done records the day it's given. Between reads, and at the end, the book moves keeping its
+            // reads as they are, so a book in Done with no finish day comes back with none. Oldest first.
+            var reads = book.Reads.OrderBy(d => d).ToList();
+            for (var i = 0; i < reads.Count; i++)
             {
-                back = await library.MoveAsync(back.Id, new MoveBookRequest(i < reads.Count - 1 ? BookState.Reading : book.State, never), cancellationToken);
+                back = await library.MoveAsync(back.Id, new MoveBookRequest(BookState.Done, reads[i]), cancellationToken);
+                if (i < reads.Count - 1)
+                {
+                    back = await library.MoveAsync(back.Id, new MoveBookRequest(BookState.Reading, KeepReads: true), cancellationToken);
+                }
             }
-        }
 
-        if (back.State != book.State)
+            if (back.State != book.State)
+            {
+                back = await library.MoveAsync(back.Id, new MoveBookRequest(book.State, KeepReads: true), cancellationToken);
+            }
+
+            if (book.Rating != back.Rating)
+            {
+                back = await library.RateAsync(back.Id, book.Rating, cancellationToken);
+            }
+
+            return back;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            back = await library.MoveAsync(back.Id, new MoveBookRequest(book.State, never), cancellationToken);
+            throw new BookRestoreIncompleteException(back, ex);
         }
-
-        if (book.Rating != back.Rating)
-        {
-            back = await library.RateAsync(back.Id, book.Rating, cancellationToken);
-        }
-
-        return back;
     }
+}
+
+/// <summary>The book is back in Trove, but a later step failed, so its column, finish days or rating may not be.</summary>
+public sealed class BookRestoreIncompleteException(Book restored, Exception inner)
+    : InvalidOperationException($"{restored.Title} is back, but not all of it saved: {inner.Message} Check its column, rating and finish days.", inner)
+{
+    public Book Restored { get; } = restored;
 }

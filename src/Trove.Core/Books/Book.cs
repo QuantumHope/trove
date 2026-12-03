@@ -128,7 +128,10 @@ public sealed record BookSearchResult(
 /// <summary>What a search found. <paramref name="Error"/> says why Open Library couldn't be asked; the list is empty then.</summary>
 public sealed record BookSearchResponse(string Query, IReadOnlyList<BookSearchResult> Results, string? Error);
 
-/// <summary>A search result as received, or a title and authors typed by hand. <paramref name="State"/> is the column it lands in.</summary>
+/// <summary>
+/// A search result as received, or a title and authors typed by hand. <paramref name="State"/> is the column it lands in;
+/// <paramref name="Today"/> is your own date, recorded as the finish day when that column is Done.
+/// </summary>
 public sealed record AddBookRequest(
     string? Title,
     IReadOnlyList<string>? Authors,
@@ -138,7 +141,8 @@ public sealed record AddBookRequest(
     string? Isbn = null,
     int? Pages = null,
     BookState State = BookState.ReadNext,
-    IReadOnlyList<BookFormat>? Owned = null)
+    IReadOnlyList<BookFormat>? Owned = null,
+    DateOnly? Today = null)
 {
     public static AddBookRequest From(BookSearchResult result, BookState state = BookState.ReadNext) =>
         new(result.Title, result.Authors, result.WorkKey, result.FirstPublishYear, result.CoverId, result.Isbn, result.Pages, state);
@@ -146,8 +150,11 @@ public sealed record AddBookRequest(
 
 public sealed record AddBookResult(Book Book, bool AlreadySaved);
 
-/// <summary>A move to another column. <paramref name="Today"/> is your own date, used when the move records a read.</summary>
-public sealed record MoveBookRequest(BookState State, DateOnly? Today = null);
+/// <summary>
+/// A move to another column. <paramref name="Today"/> is your own date, used when the move records a read.
+/// <paramref name="KeepReads"/> moves without adding or taking away a finish day, for Undo and restoring a removed book.
+/// </summary>
+public sealed record MoveBookRequest(BookState State, DateOnly? Today = null, bool KeepReads = false);
 
 public sealed record RateBookRequest(decimal? Rating);
 
@@ -163,7 +170,6 @@ public sealed record ImportBookRow(
     string? GoodreadsId = null,
     decimal? Rating = null,
     DateOnly? Finished = null,
-    int ReadCount = 0,
     DateOnly? Added = null,
     IReadOnlyList<BookFormat>? Owned = null,
     int? Pages = null,

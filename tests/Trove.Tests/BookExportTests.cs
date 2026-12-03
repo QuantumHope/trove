@@ -29,7 +29,6 @@ public sealed class BookExportTests
         Assert.Equal(5m, dune.Rating);
         Assert.Equal(new DateOnly(2026, 3, 4), dune.Finished);
         Assert.Equal(new DateOnly(2025, 12, 1), dune.Added);
-        Assert.Equal(2, dune.ReadCount);
         Assert.Equal(604, dune.Pages);
         Assert.Equal(1965, dune.FirstPublishYear);
         Assert.Equal([BookFormat.Print], dune.Owned);
@@ -115,6 +114,15 @@ public sealed class GoalPaceTests
         Assert.Equal("1 book behind", GoalPace.For(2026, 24, 11, new DateOnly(2026, 7, 2)).Line);
         Assert.Equal("On pace", GoalPace.For(2026, 24, 12, new DateOnly(2026, 7, 2)).Line);
         Assert.Equal("Goal reached", GoalPace.For(2026, 24, 24, new DateOnly(2026, 7, 2)).Line);
+    }
+
+    [Fact]
+    public void Half_a_book_ahead_or_behind_counts_as_one_either_way()
+    {
+        // July 1, 2028 is day 183 of a leap year: exactly half way, so a goal of 3 expects 1.5 books.
+        var half = new DateOnly(2028, 7, 1);
+        Assert.Equal("1 book ahead", GoalPace.For(2028, 3, 2, half).Line);
+        Assert.Equal("1 book behind", GoalPace.For(2028, 3, 1, half).Line);
     }
 
     [Fact]

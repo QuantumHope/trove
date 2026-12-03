@@ -54,8 +54,8 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   filter, what a move does to the rating and watched date). `Books/` holds the book wire types, the CSV reader and
   `BookExports` (which turns a Goodreads or Audible Library Extractor file into import rows in the browser, by header
   name), and `GoalPace`. CORA's module owns what a move does to a book's reads: moving into Done records the `Today`
-  sent with it, and moving out of Done removes only a read on that day. `BookRestore` (Undo after Remove) relies on that
-  by sending `DateOnly.MinValue` when it moves a book back out of Done. CORA's module keeps a copy of the wire types and rules; keep
+  sent with it, and moving out of Done removes only a read on that day. A move with `KeepReads` changes neither, which
+  Undo and `BookRestore` (Undo after Remove) use so a book in Done with no finish day comes back without one. CORA's module keeps a copy of the wire types and rules; keep
   the two in step.
 - `tests/Trove.Tests` covers the theme catalog against Shared's CSS, the layout and the board with bUnit, and the
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens

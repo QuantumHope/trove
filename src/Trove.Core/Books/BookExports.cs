@@ -97,7 +97,6 @@ public static class BookExports
             GoodreadsId: row["Book Id"]?.Trim() is { Length: > 0 } id ? id : null,
             Rating: rating is >= 1 and <= 5 ? rating : null,
             Finished: Date(row["Date Read"]),
-            ReadCount: Number(row["Read Count"]) is { } count and >= 0 ? (int)count : 0,
             Added: Date(row["Date Added"]),
             Owned: owned,
             Pages: Number(row["Number of Pages"]) is { } pages and > 0 ? (int)pages : null,

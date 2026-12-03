@@ -56,7 +56,7 @@ public sealed class HttpBookLibrary(HttpClient http) : IBookLibrary
     public async Task<ImportBooksResult> ImportAsync(ImportBooksRequest request, CancellationToken cancellationToken = default)
     {
         using var response = await http.PostAsJsonAsync("api/books/import", request, cancellationToken);
-        await ThrowIfRefusedAsync(response, "Trove couldn't import that file.");
+        await ThrowIfRefusedAsync(response, "Trove couldn't import that file.", aboutOneBook: false);
         return await response.Content.ReadFromJsonAsync<ImportBooksResult>(cancellationToken)
             ?? throw new InvalidOperationException("The server sent no import result.");
     }
@@ -68,7 +68,7 @@ public sealed class HttpBookLibrary(HttpClient http) : IBookLibrary
     public async Task<BookGoal> SetGoalAsync(int year, int? target, CancellationToken cancellationToken = default)
     {
         using var response = await http.PutAsJsonAsync($"api/goals/books/{year}", new SetBookGoalRequest(target), cancellationToken);
-        await ThrowIfRefusedAsync(response, "Trove couldn't save that goal.");
+        await ThrowIfRefusedAsync(response, "Trove couldn't save that goal.", aboutOneBook: false);
         return await response.Content.ReadFromJsonAsync<BookGoal>(cancellationToken)
             ?? throw new InvalidOperationException("The server sent no goal.");
     }
@@ -80,11 +80,18 @@ public sealed class HttpBookLibrary(HttpClient http) : IBookLibrary
             ?? throw new InvalidOperationException("The server sent no book.");
     }
 
-    private static async Task ThrowIfRefusedAsync(HttpResponseMessage response, string fallback = "Trove couldn't save that change.")
+    /// <summary>
+    /// Turns CORA's refusals into exceptions the pages say plainly. A 404 on one book's route means the book has gone; on
+    /// the import or goal routes it means this CORA's Trove module is older than the app.
+    /// </summary>
+    private static async Task ThrowIfRefusedAsync(
+        HttpResponseMessage response, string fallback = "Trove couldn't save that change.", bool aboutOneBook = true)
     {
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new KeyNotFoundException("That book isn't in Trove any more.");
+            throw aboutOneBook
+                ? new KeyNotFoundException("That book isn't in Trove any more.")
+                : new InvalidOperationException("This CORA's Trove module doesn't have books yet. Update the module, then try again.");
         }
 
         if (response.StatusCode == HttpStatusCode.BadRequest)

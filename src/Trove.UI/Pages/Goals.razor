@@ -134,14 +134,20 @@
         editing = false;
         try
         {
-            goal = await Books.GetGoalAsync(which);
+            var loaded = await Books.GetGoalAsync(which);
+            if (which != year)
+            {
+                return; // Another year was picked while this one loaded.
+            }
+
+            goal = loaded;
             target = goal.Target;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException && which == year)
         {
             loadError = ex.Message;
         }
-        catch (JsonException)
+        catch (JsonException) when (which == year)
         {
             loadError = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
         }
@@ -172,9 +178,14 @@
         saveError = null;
         try
         {
-            goal = await Books.SetGoalAsync(year, value);
-            target = goal.Target;
-            editing = false;
+            var which = year;
+            var saved = await Books.SetGoalAsync(which, value);
+            if (which == year)
+            {
+                goal = saved;
+                target = goal.Target;
+                editing = false;
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
