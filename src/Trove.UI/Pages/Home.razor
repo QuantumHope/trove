@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject IPlaythroughLibrary Playthroughs
 @inject IArticleLibrary Articles
+@inject IBookLibrary BookLibrary
 @inject IJSRuntime JS
 @using System.Text.Json
 
@@ -95,21 +96,60 @@
     }
 </section>
 
+<section class="trove-shelf" aria-labelledby="shelf-books">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-books">Books @if (books is { Count: > 0 }) {<span class="trove-count-pill">@books.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/books">See all</a>
+    </div>
+    @if (bookError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your books didn't load. @bookError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadBooksAsync">Try again</button>
+        </div>
+    }
+    else if (books is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (books.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/books">Add a book</a> or <a href="library/books/import">import your library</a>.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var book in books)
+            {
+                <li @key="book.Id">
+                    <a class="trove-shelf-item is-book" href="library/books" data-book="@book.Id">
+                        <BookCover CoverId="book.CoverId" Title="@book.Title" />
+                        <span class="trove-shelf-title">@book.Title</span>
+                        <span class="trove-shelf-meta">@(book.State == BookState.Reading ? "In progress" : "Up next")@(book.AuthorLine.Length > 0 ? $" · {book.AuthorLine}" : "")</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
 <section class="trove-shelf is-later" aria-labelledby="shelf-later">
-    <h2 id="shelf-later" class="trove-shelf-later-title">Books, movies and TV, games</h2>
+    <h2 id="shelf-later" class="trove-shelf-later-title">Movies and TV, games</h2>
     <p>These shelves fill in as each source is set up. <a href="sources">See sources</a></p>
 </section>
 
 @code {
     private List<Playthrough>? videos;
     private List<Article>? articles;
+    private List<Book>? books;
+    private string? bookError;
     private string? videoError;
     private string? articleError;
     private readonly Dictionary<string, int> resume = [];
     private bool readResume;
     private IJSObjectReference? player;
 
-    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync());
+    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync());
 
     private async Task LoadVideosAsync()
     {
@@ -145,6 +185,24 @@
         catch (JsonException)
         {
             articleError = Unreadable;
+        }
+    }
+
+    private async Task LoadBooksAsync()
+    {
+        bookError = null;
+        try
+        {
+            var board = await BookLibrary.GetBoardAsync();
+            books = Shelf(board.Books, b => b.State, BookState.Reading, BookState.ReadNext);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            bookError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            bookError = Unreadable;
         }
     }
 

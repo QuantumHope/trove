@@ -33,7 +33,7 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `/signin?returnUrl=...`. It turns CORA's 409 (module off) and 502 (module unreachable) into readable messages.
 - `src/Trove.UI` is a Razor class library with every screen, the layout and the theming, so a MAUI Blazor Hybrid shell
   can reuse it later. Put new screens and components here. `HttpPlaythroughLibrary` calls `api/playthroughs`, which is
-  CORA's `/trove/api/playthroughs`. Links into CORA (such as `CoraLinks.Modules`) are root-relative, since CORA and
+  CORA's `/trove/api/playthroughs`; `HttpBookLibrary` calls `api/books` and `api/goals/books/{year}` the same way. Links into CORA (such as `CoraLinks.Modules`) are root-relative, since CORA and
   Trove share an address.
 - `src/Trove.Desktop` is the desktop window (Avalonia 12 and `Avalonia.Controls.WebView`, the HopeLab Bench's
   stack). It opens `{CORA}/trove/` in the system's web view and has only two screens of its own, connect and offline;
@@ -51,7 +51,11 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `ConnectionHandler` (under `CoraApiHandler`) feeds `ConnectionStatus`, which `OfflineBanner` shows under the header,
   and turns "Failed to fetch" into a sentence. This works for the phone PWA too.
 - `src/Trove.Core` holds the model and the rules that need no UI (watch states, star ratings, the full-game title
-  filter, what a move does to the rating and watched date). CORA's module keeps a copy of the wire types and rules; keep
+  filter, what a move does to the rating and watched date). `Books/` holds the book wire types, the CSV reader and
+  `BookExports` (which turns a Goodreads or Audible Library Extractor file into import rows in the browser, by header
+  name), and `GoalPace`. CORA's module owns what a move does to a book's reads: moving into Done records the `Today`
+  sent with it, and moving out of Done removes only a read on that day. A move with `KeepReads` changes neither, which
+  Undo and `BookRestore` (Undo after Remove) use so a book in Done with no finish day comes back without one. CORA's module keeps a copy of the wire types and rules; keep
   the two in step.
 - `tests/Trove.Tests` covers the theme catalog against Shared's CSS, the layout and the board with bUnit, and the
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens

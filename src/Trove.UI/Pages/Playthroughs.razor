@@ -92,7 +92,7 @@ else if (Board.Sync.LastError is { } error)
 
 @if (rating is { } pending)
 {
-    <RatingDialog Video="pending" OnDone="r => FinishDoneAsync(pending, r)" OnCancel="() => rating = null" />
+    <RatingDialog Subject="@VideoTitle.Split(pending.Title).Game" Initial="pending.Rating" OnDone="r => FinishDoneAsync(pending, r)" OnCancel="() => rating = null" />
 }
 
 @code {
