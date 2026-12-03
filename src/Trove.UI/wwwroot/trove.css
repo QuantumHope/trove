@@ -1089,6 +1089,7 @@ h1:focus { outline: none; }
    a faded picture and a Wishlist tag. */
 .trove-segmented {
     display: inline-flex;
+    align-self: flex-start;
     padding: 2px;
     border: 1px solid var(--border-input);
     border-radius: 8px;
@@ -1110,6 +1111,7 @@ h1:focus { outline: none; }
     white-space: nowrap;
     cursor: pointer;
 }
+.trove-toolbar .trove-segmented { align-self: center; }
 .trove-segment:hover { color: var(--text-primary-dark); }
 .trove-segment.is-on, .trove-segment.is-active { background: var(--surface-elevated); color: var(--accent-pink); box-shadow: 0 0 0 1px var(--accent-pink) inset; }
 .trove-segment input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
