@@ -17,13 +17,14 @@ admin for it when it starts, filled in with the site's own address. CORA's assis
 
 The layout, navigation and the 24 shared HopeLab themes, plus the first feature: **full playthroughs**
 (Library → Full playthroughs, `/trove/library/youtube`). CORA reads the YouTube channels on its Trove module's list,
-keeps the videos each channel's rule allows (full games only, not "Part 3" uploads, or any video of 20 minutes or more), and Trove shows them on a board: New, Watch next, In progress, Done and
-Ignored. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
+keeps the videos each channel's rule allows (full games only, not "Part 3" uploads, or any video of 20 minutes or more), and Trove shows them on a board: Backlog, Up next, In progress, Done and
+Skipped. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
 the date. Each CORA account has its own board.
 
 **Board games** (Library → Board games, `/trove/library/board-games`): search Wikidata by name and pick the game, or
-type it in, with a picture link if you like. Each game has the same five columns, an owned mark, a rating, and the plays
-you log (day, who played, a note); logging a play starts a game that hadn't been. Each game has its own page listing its
+type it in, with a picture link if you like, saying whether you own it or want it. Each game has the same five columns,
+a rating, and the plays you log (day, who played, a note); logging a play starts a game that hadn't been. The Backlog
+holds games you own but haven't played and your wishlist, marked apart, and the shelf can show all, owned or wishlist. Each game has its own page listing its
 plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
 
 ![Board games](docs/screenshots/board-games.png)

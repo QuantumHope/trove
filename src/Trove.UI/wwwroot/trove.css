@@ -784,6 +784,12 @@ h1:focus { outline: none; }
     .trove-show-ignored { display: none; }
     .trove-add-panel { padding: var(--space-sm); }
     .trove-add-submit { flex: 1 1 100%; }
+    /* Board games: the owned and wishlist filter takes its own full-width row under the heading and Add. */
+    .trove-page-header:has(.trove-own-filter) { flex-wrap: wrap; }
+    .trove-page-header:has(.trove-own-filter) .trove-page-heading { flex: 1 1 auto; }
+    .trove-page-header .trove-toolbar:has(.trove-own-filter) { display: contents; }
+    .trove-own-filter { order: 3; flex: 1 1 100%; }
+    .trove-own-filter .trove-segment { flex: 1; justify-content: center; min-height: 36px; }
 }
 
 /* Setup: the first-run prompt for CORA's address, and the setup list in Settings. */
@@ -1012,3 +1018,48 @@ h1:focus { outline: none; }
     /* The boards hide column heads on a phone, where the tabs say the same; the plays list has no tabs. */
     .trove-plays .trove-column-head { display: flex; }
 }
+
+/* Owned or wishlist: the shelf's filter and the add form's choice share one segmented look. A wishlist game in the
+   Backlog or Up next is marked apart from the ones owned: a dashed outline, a faded picture and a Wishlist tag. */
+.trove-segmented {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--border-input);
+    border-radius: 8px;
+    background: var(--surface-void);
+}
+.trove-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: 28px;
+    padding: 0 var(--space-md);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary-dark);
+    font: inherit;
+    font-size: var(--type-label-size);
+    font-weight: var(--type-label-weight);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.trove-segment:hover { color: var(--text-primary-dark); }
+.trove-segment.is-on { background: var(--surface-elevated); color: var(--accent-pink); box-shadow: 0 0 0 1px var(--accent-pink) inset; }
+.trove-segment input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.trove-segment:focus-visible, .trove-segment:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-own-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: 0; padding: 0; border: 0; min-width: 0; }
+.trove-own-choice legend { float: left; margin-right: var(--space-sm); padding: 0; }
+.trove-game-wishlist {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border: 1px dashed color-mix(in srgb, var(--accent-purple) 60%, transparent);
+    border-radius: 999px;
+    color: var(--accent-purple);
+    font-size: var(--type-micro-size);
+    font-weight: var(--type-label-weight);
+    white-space: nowrap;
+}
+.trove-game.is-wishlist .trove-game-picture { opacity: 0.6; filter: grayscale(0.7); outline: 1px dashed color-mix(in srgb, var(--accent-purple) 70%, transparent); outline-offset: 2px; }
+.trove-game.is-wishlist:hover .trove-game-picture { opacity: 0.8; }

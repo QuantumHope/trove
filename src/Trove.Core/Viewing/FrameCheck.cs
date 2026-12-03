@@ -65,11 +65,11 @@ public static class ReaderRules
         return null;
     }
 
-    /// <summary>Opening an article to read it moves it to In progress from New or Up next.</summary>
+    /// <summary>Opening an article to read it moves it to In progress from Backlog or Up next.</summary>
     public static Articles.ReadState? OnOpen(Articles.ReadState state) =>
         state is Articles.ReadState.New or Articles.ReadState.ReadNext ? Articles.ReadState.Reading : null;
 
-    /// <summary>Pressing play moves a video to In progress from New or Up next.</summary>
+    /// <summary>Pressing play moves a video to In progress from Backlog or Up next.</summary>
     public static Playthroughs.WatchState? OnPlay(Playthroughs.WatchState state) =>
         state is Playthroughs.WatchState.New or Playthroughs.WatchState.WatchNext ? Playthroughs.WatchState.InProgress : null;
 

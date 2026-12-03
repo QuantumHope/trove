@@ -2,7 +2,7 @@
    row's own button logs a play, the thing done most; everything else is in the ⋯ menu: the next step, the other
    columns, rating, owned or not, Wikidata, Skip and Remove. *@
 
-<article class="trove-row-item has-thumb trove-game" data-game="@Game.Id">
+<article class="trove-row-item has-thumb trove-game @(Game.OnWishlist() ? "is-wishlist" : "")" data-game="@Game.Id">
     <a class="trove-game-thumb" href="@Page" tabindex="-1" aria-hidden="true"><GamePicture Url="@Game.ImageUrl" Name="@Game.Name" /></a>
     <div class="trove-row-body">
         <a class="trove-game-name" href="@Page">@Game.Name</a>
@@ -15,6 +15,10 @@
             @if (Game.Owned)
             {
                 <span class="trove-game-owned">Owned</span>
+            }
+            else if (Game.OnWishlist())
+            {
+                <span class="trove-game-wishlist">Wishlist</span>
             }
         </p>
         @if (Game.Rating is { } rating)

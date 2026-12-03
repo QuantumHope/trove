@@ -19,7 +19,7 @@ public sealed class BoardGameBoardTests : BunitContext
     private static DateOnly Today => DateOnly.FromDateTime(TimeProvider.System.GetLocalNow().DateTime);
 
     [Fact]
-    public void A_game_picked_from_wikidata_goes_to_up_next_with_its_item_and_owned()
+    public void A_game_picked_from_wikidata_goes_to_the_backlog_with_its_item_and_owned()
     {
         var page = Render<BoardGames>();
         page.Find(".trove-add-open").Click();
@@ -27,7 +27,7 @@ public sealed class BoardGameBoardTests : BunitContext
         page.Find("#game-search").Input("Azul");
         page.Find("form[role=search]").Submit();
         Assert.Equal("Azul", shelf.Lookups.Single());
-        page.Find(".trove-add-cora input").Change(true);
+        page.Find("#add-game input[value=owned]").Change(true);
         page.Find("[data-match=Q42] .trove-match-add").Click();
 
         var added = shelf.Adds.Single();
@@ -35,8 +35,8 @@ public sealed class BoardGameBoardTests : BunitContext
         Assert.Equal("Azul", added.Name);
         Assert.Equal(2, added.MinPlayers);
         Assert.True(added.Owned);
-        Assert.Contains("Azul", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
-        Assert.Contains("Added Azul to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Azul", page.Find("[aria-label='Backlog']").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Added Azul to the Backlog as owned", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
         Assert.Empty(page.FindAll("#add-game"));
     }
 
@@ -156,15 +156,69 @@ public sealed class BoardGameBoardTests : BunitContext
     }
 
     [Fact]
-    public void Owned_only_hides_games_not_owned()
+    public void A_game_added_without_saying_you_own_it_goes_on_the_wishlist()
     {
         var page = Render<BoardGames>();
-        Assert.NotEmpty(page.FindAll("[data-game=wingspan]"));
+        page.Find(".trove-add-open").Click();
+        Assert.Equal("true", page.Find("#add-game input[value=wishlist]").HasAttribute("checked") ? "true" : "false");
 
-        page.Find(".trove-show-owned").Click();
+        page.Find("#game-search").Input("Azul");
+        page.Find("form[role=search]").Submit();
+        page.Find("[data-match=Q42] .trove-match-add").Click();
 
+        Assert.False(shelf.Adds.Single().Owned);
+        Assert.Contains("Added Azul to your wishlist", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("is-wishlist", page.Find("[data-game=new1]").ClassList);
+    }
+
+    [Fact]
+    public void Wishlist_games_in_the_backlog_are_marked_apart_from_owned_ones()
+    {
+        var page = Render<BoardGames>();
+
+        var wished = page.Find("[data-game=cascadia]");
+        Assert.Contains("is-wishlist", wished.ClassList);
+        Assert.Equal("Wishlist", wished.QuerySelector(".trove-game-wishlist")!.TextContent);
+        Assert.Contains("Cascadia", page.Find("[aria-label='Backlog']").TextContent, StringComparison.Ordinal);
+
+        // Owned is marked as before; a game played at a friend's isn't on the wishlist just for not being owned.
+        Assert.NotNull(page.Find("[data-game=catan] .trove-game-owned"));
+        Assert.DoesNotContain("is-wishlist", page.Find("[data-game=wingspan]").ClassList);
+        Assert.Empty(page.FindAll("[data-game=wingspan] .trove-game-wishlist"));
+    }
+
+    [Fact]
+    public void The_filter_shows_every_game_the_owned_ones_or_the_wishlist()
+    {
+        var page = Render<BoardGames>();
+        Assert.Contains("1", page.Find("[data-filter=Wishlist] .trove-count").TextContent, StringComparison.Ordinal);
+
+        page.Find("[data-filter=Wishlist]").Click();
+        Assert.NotEmpty(page.FindAll("[data-game=cascadia]"));
+        Assert.Empty(page.FindAll("[data-game=catan]"));
         Assert.Empty(page.FindAll("[data-game=wingspan]"));
+        Assert.Equal("true", page.Find("[data-filter=Wishlist]").GetAttribute("aria-pressed"));
+
+        page.Find("[data-filter=Owned]").Click();
         Assert.NotEmpty(page.FindAll("[data-game=catan]"));
+        Assert.Empty(page.FindAll("[data-game=cascadia]"));
+
+        page.Find("[data-filter=All]").Click();
+        Assert.Equal(3, page.FindAll("[data-game]").Count);
+    }
+
+    [Fact]
+    public void Marking_a_wishlist_game_owned_takes_it_off_the_wishlist()
+    {
+        var page = Render<BoardGames>();
+        page.Find("[data-game=cascadia] .trove-menu-button").Click();
+
+        page.Find("[data-game=cascadia] .trove-game-own").Click();
+
+        Assert.True(shelf.Updates.Single().Request.Owned);
+        Assert.Contains("It's off your wishlist", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("is-wishlist", page.Find("[data-game=cascadia]").ClassList);
+        Assert.Contains("Cascadia", page.Find("[aria-label='Backlog']").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -244,6 +298,7 @@ public sealed class BoardGameBoardTests : BunitContext
             new("catan", "Catan", 1995, 3, 4, 90, "Klaus Teuber", null, "Q17271", true, GameState.UpNext, null, Added, []),
             new("wingspan", "Wingspan", 2019, 1, 5, 70, "Elizabeth Hargrave", null, null, false, GameState.Done, 4.5m, Added,
                 [new Play("p2", new DateOnly(2026, 11, 28), "Sam", "Won by two"), new Play("p1", new DateOnly(2026, 11, 21), null, null)]),
+            new("cascadia", "Cascadia", 2021, 1, 4, 45, "Randy Flynn", null, null, false, GameState.Backlog, null, Added, []),
         ];
 
         private int next;
@@ -292,7 +347,7 @@ public sealed class BoardGameBoardTests : BunitContext
             }
 
             var game = new BoardGame($"new{++next}", request.Name!, request.Year, request.MinPlayers, request.MaxPlayers, request.PlayMinutes,
-                request.Designers, request.ImageUrl, request.WikidataId, request.Owned, GameState.UpNext, null, DateTimeOffset.UtcNow, []);
+                request.Designers, request.ImageUrl, request.WikidataId, request.Owned, GameState.Backlog, null, DateTimeOffset.UtcNow, []);
             games.Add(game);
             return Task.FromResult(new AddBoardGameResult(game, AlreadyAdded: false));
         }
@@ -324,7 +379,7 @@ public sealed class BoardGameBoardTests : BunitContext
             Plays.Add((id, request));
             var game = Find(id);
             var play = new Play($"play{++next}", request.PlayedOn ?? request.Today!.Value, request.Players, request.Note);
-            var state = game.State is GameState.New or GameState.UpNext or GameState.Skipped ? GameState.InProgress : game.State;
+            var state = game.State is GameState.Backlog or GameState.UpNext or GameState.Skipped ? GameState.InProgress : game.State;
             return Task.FromResult(Replace(game with { State = state, Plays = [.. game.Plays.Append(play).OrderByDescending(p => p.PlayedOn)] }));
         }
 

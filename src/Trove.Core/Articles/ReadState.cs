@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Trove.Core.Articles;
 
-/// <summary>Where you are with an article. A link you save lands in <see cref="ReadNext"/> (Up next); feed articles land in <see cref="New"/>.</summary>
+/// <summary>Where you are with an article. A link you save lands in <see cref="ReadNext"/> (Up next); feed articles land in <see cref="New"/>, shown as Backlog.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ReadState>))]
 public enum ReadState
 {
@@ -23,7 +23,7 @@ public static class ReadStates
     /// <summary>The same five words as videos (<see cref="Playthroughs.WatchStates.Label"/>); the wire names stay as they were.</summary>
     public static string Label(this ReadState state) => state switch
     {
-        ReadState.New => "New",
+        ReadState.New => "Backlog",
         ReadState.ReadNext => "Up next",
         ReadState.Reading => "In progress",
         ReadState.Done => "Done",

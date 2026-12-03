@@ -28,9 +28,14 @@
         <p class="trove-lead trove-board-lead">The games you own and want to play, with every play you log.</p>
     </div>
     <div class="trove-toolbar">
-        <button type="button" class="trove-button trove-show-owned" aria-pressed="@(ownedOnly ? "true" : "false")" @onclick="() => ownedOnly = !ownedOnly">
-            @(ownedOnly ? "All games" : "Owned only") <span class="trove-count">@Games.Count(g => g.Owned)</span>
-        </button>
+        <div class="trove-segmented trove-own-filter" role="group" aria-label="Show">
+            @foreach (var choice in Enum.GetValues<Ownership>())
+            {
+                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => ownership = choice">
+                    @choice <span class="trove-count">@Games.Count(g => Fits(g, choice))</span>
+                </button>
+            }
+        </div>
         <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showSkipped ? "true" : "false")" @onclick="() => showSkipped = !showSkipped">
             @(showSkipped ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(GameState.Skipped)</span>
         </button>
@@ -95,7 +100,10 @@
 
 @code {
     private bool showSkipped;
-    private bool ownedOnly;
+    private Ownership ownership;
+
+    /// <summary>The three ways the shelf can be narrowed: every game, the ones you own, or your wishlist.</summary>
+    private enum Ownership { All, Owned, Wishlist }
     private bool showAdd;
     private int addKey;
     private Notice? notice;
@@ -139,29 +147,41 @@
 
     private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
 
-    private IEnumerable<BoardGame> Shown => ownedOnly ? Games!.Where(g => g.Owned) : Games!;
+    private static bool Fits(BoardGame game, Ownership choice) => choice switch
+    {
+        Ownership.Owned => game.Owned,
+        Ownership.Wishlist => game.OnWishlist(),
+        _ => true,
+    };
+
+    private IEnumerable<BoardGame> Shown => Games!.Where(g => Fits(g, ownership));
 
     private int Count(GameState state) => Shown.Count(g => g.State == state);
 
-    // Games in play show the most recently played first; Done the same; the rest by name.
+    // Games in play show the most recently played first; Done the same. The rest by name, games you own ahead of your
+    // wishlist, so the two sit in groups.
     private IEnumerable<BoardGame> InColumn(GameState state)
     {
         var games = Shown.Where(g => g.State == state);
         return state is GameState.InProgress or GameState.Done
             ? games.OrderByDescending(g => g.Plays.Count > 0 ? g.Plays[0].PlayedOn : DateOnly.MinValue).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
-            : games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+            : games.OrderBy(g => g.OnWishlist()).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
     }
 
-    private string Empty(GameState state) => ownedOnly
-        ? "No owned games here."
-        : state switch
+    private string Empty(GameState state) => ownership switch
+    {
+        Ownership.Owned => "No games you own here.",
+        Ownership.Wishlist when state is GameState.Backlog or GameState.UpNext => "Nothing on your wishlist here.",
+        Ownership.Wishlist => "Wishlist games haven't been played yet, so none are here.",
+        _ => state switch
         {
-            GameState.New => "Games you're curious about but haven't decided on.",
-            GameState.UpNext => "Press Add to put a game on the shelf.",
+            GameState.Backlog => "Press Add for a game you own or one you'd like.",
+            GameState.UpNext => "Move a game here when you want to play it soon.",
             GameState.InProgress => "Log a play and the game moves here.",
             GameState.Done => "Games you've finished with land here.",
             _ => "Nothing skipped.",
-        };
+        },
+    };
 
     private async Task<string?> AddAsync(AddBoardGameRequest request)
     {
@@ -175,7 +195,7 @@
             addKey++;
             notice = result.AlreadyAdded
                 ? new Notice($"{result.Game.Name} was already on the shelf. It's in {result.Game.State.Label()}.")
-                : new Notice($"Added {result.Game.Name} to Up next", Undo: () => SaveAsync(async () =>
+                : new Notice(result.Game.Owned ? $"Added {result.Game.Name} to the Backlog as owned" : $"Added {result.Game.Name} to your wishlist", Undo: () => SaveAsync(async () =>
                 {
                     await Shelf.RemoveAsync(result.Game.Id);
                     Games!.RemoveAll(g => g.Id == result.Game.Id);
@@ -314,7 +334,9 @@
         var owned = !game.Owned;
         if (await SaveAsync(async () => Put(await Shelf.UpdateAsync(game.Id, GameDetailsForm.From(game with { Owned = owned }).ToUpdate()))))
         {
-            notice = new Notice(owned ? $"Marked {game.Name} owned" : $"Marked {game.Name} not owned",
+            notice = new Notice(owned
+                    ? game.OnWishlist() ? $"Marked {game.Name} owned. It's off your wishlist." : $"Marked {game.Name} owned"
+                    : $"Marked {game.Name} not owned",
                 Undo: () => SaveAsync(async () => Put(await Shelf.UpdateAsync(game.Id, GameDetailsForm.From(game).ToUpdate()))));
         }
     }

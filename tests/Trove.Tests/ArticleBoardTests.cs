@@ -117,7 +117,7 @@ public sealed class ArticleBoardTests : BunitContext
         page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
 
         Assert.Equal(("feed", ReadState.New), (library.Moves.Last().Id, library.Moves.Last().Request.State));
-        Assert.Contains("From a feed", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
+        Assert.Contains("From a feed", page.Find("[aria-label=Backlog]").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -442,8 +442,8 @@ public sealed class ArticleBoardTests : BunitContext
         page.WaitForAssertion(() =>
         {
             var card = page.Find("[data-article=saved]");
-            Assert.Contains("From a feed", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
-            Assert.Contains("Saved earlier", page.Find("[aria-label=New]").TextContent, StringComparison.Ordinal);
+            Assert.Contains("From a feed", page.Find("[aria-label=Backlog]").TextContent, StringComparison.Ordinal);
+            Assert.Contains("Saved earlier", page.Find("[aria-label=Backlog]").TextContent, StringComparison.Ordinal);
             Assert.Equal("Needs your check", card.QuerySelector(".trove-cora-badge")!.TextContent.Trim());
         });
     }

@@ -1,0 +1,28 @@
+@* Whether a game being added is one you own or one you'd like: two buttons side by side, so the choice shows before
+   the game goes on the shelf. Both land in the Backlog; this is what tells them apart there. *@
+
+<fieldset class="trove-own-choice">
+    <legend class="trove-field-label">It goes in your Backlog as</legend>
+    <div class="trove-segmented" role="radiogroup" aria-label="It goes in your Backlog as">
+        <label class="trove-segment @(Owned ? "is-on" : "")">
+            <input type="radio" name="@Name" value="owned" checked="@Owned" @onchange="() => SetAsync(true)" />
+            <span>I own it</span>
+        </label>
+        <label class="trove-segment @(Owned ? "" : "is-on")">
+            <input type="radio" name="@Name" value="wishlist" checked="@(!Owned)" @onchange="() => SetAsync(false)" />
+            <span>Wishlist</span>
+        </label>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter] public bool Owned { get; set; }
+    [Parameter] public EventCallback<bool> OwnedChanged { get; set; }
+    [Parameter] public string Name { get; set; } = "own-choice";
+
+    private Task SetAsync(bool owned)
+    {
+        Owned = owned;
+        return OwnedChanged.InvokeAsync(owned);
+    }
+}

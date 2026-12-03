@@ -60,9 +60,9 @@ public sealed class StatusWordTests
     [Fact]
     public void Both_kinds_use_the_same_five_words()
     {
-        Assert.Equal(["New", "Up next", "In progress", "Done", "Skipped"],
+        Assert.Equal(["Backlog", "Up next", "In progress", "Done", "Skipped"],
             [WatchState.New.Label(), WatchState.WatchNext.Label(), WatchState.InProgress.Label(), WatchState.Done.Label(), WatchState.Ignored.Label()]);
-        Assert.Equal(["New", "Up next", "In progress", "Done", "Skipped"],
+        Assert.Equal(["Backlog", "Up next", "In progress", "Done", "Skipped"],
             [ReadState.New.Label(), ReadState.ReadNext.Label(), ReadState.Reading.Label(), ReadState.Done.Label(), ReadState.Ignored.Label()]);
     }
 

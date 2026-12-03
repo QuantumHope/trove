@@ -25,7 +25,7 @@ public interface IBoardGameShelf
     /// <exception cref="KeyNotFoundException">No such game.</exception>
     Task<BoardGame> RateAsync(string id, RateBoardGameRequest request, CancellationToken cancellationToken = default);
 
-    /// <summary>Logs a play. A game that hadn't started (New, Up next or Skipped) moves to In progress.</summary>
+    /// <summary>Logs a play. A game that hadn't started (Backlog, Up next or Skipped) moves to In progress.</summary>
     /// <exception cref="KeyNotFoundException">No such game.</exception>
     /// <exception cref="ArgumentException">The day is in the future or a field is too long.</exception>
     Task<BoardGame> LogPlayAsync(string id, LogPlayRequest request, CancellationToken cancellationToken = default);

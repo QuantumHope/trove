@@ -3,14 +3,15 @@ using System.Text.Json.Serialization;
 namespace Trove.Core.BoardGames;
 
 /// <summary>
-/// Where a board game sits on the shelf: the same five words as every other kind. The wire shapes in this file match
+/// Where a board game sits on the shelf: the same five words as every other kind. Backlog holds every game not
+/// started yet, owned or wished for; <see cref="BoardGame.Owned"/> tells the two apart. The wire shapes in this file match
 /// CORA's Trove module (<c>CORA.Trove.BoardGames</c>) field for field: the app and the module live in different
 /// repositories, so the JSON is the contract (ADR-126).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<GameState>))]
 public enum GameState
 {
-    New,
+    Backlog,
     UpNext,
     InProgress,
     Done,
@@ -20,13 +21,13 @@ public enum GameState
 public static class GameStates
 {
     /// <summary>The board's columns, in order. Skipped games are kept out of the way.</summary>
-    public static IReadOnlyList<GameState> Columns { get; } = [GameState.New, GameState.UpNext, GameState.InProgress, GameState.Done];
+    public static IReadOnlyList<GameState> Columns { get; } = [GameState.Backlog, GameState.UpNext, GameState.InProgress, GameState.Done];
 
     public static IReadOnlyList<GameState> All { get; } = [.. Columns, GameState.Skipped];
 
     public static string Label(this GameState state) => state switch
     {
-        GameState.New => "New",
+        GameState.Backlog => "Backlog",
         GameState.UpNext => "Up next",
         GameState.InProgress => "In progress",
         GameState.Done => "Done",
@@ -35,14 +36,21 @@ public static class GameStates
     };
 
     /// <summary>
+    /// A game you'd like but don't own and haven't started: not owned, in the Backlog or Up next. A game played at a
+    /// friend's, or one you'd finished with, isn't on the wishlist just because you don't own it.
+    /// </summary>
+    public static bool OnWishlist(this BoardGame game) =>
+        !game.Owned && game.State is GameState.Backlog or GameState.UpNext;
+
+    /// <summary>
     /// The menu's one-tap move, or null when there isn't one. Up next has none: logging a play is how a game starts,
     /// and the row has its own button for that.
     /// </summary>
     public static (GameState To, string Label)? Forward(this GameState state) => state switch
     {
-        GameState.New => (GameState.UpNext, "Move to Up next"),
+        GameState.Backlog => (GameState.UpNext, "Move to Up next"),
         GameState.InProgress => (GameState.Done, "Mark done"),
-        GameState.Skipped => (GameState.New, "Restore"),
+        GameState.Skipped => (GameState.Backlog, "Restore"),
         _ => null,
     };
 }
@@ -92,7 +100,7 @@ public sealed record AddBoardGameRequest(
     bool Owned = false,
     string? WikidataId = null);
 
-/// <param name="AlreadyAdded">The game was on the shelf already; one in New or Skipped moves to Up next.</param>
+/// <param name="AlreadyAdded">The game was on the shelf already; a skipped one moves back to the Backlog.</param>
 public sealed record AddBoardGameResult(BoardGame Game, bool AlreadyAdded);
 
 /// <summary>A game's details, as edited. Every field is replaced; the Wikidata item it came from is kept.</summary>

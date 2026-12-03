@@ -37,7 +37,7 @@ public sealed record Article(
 
 /// <summary>
 /// The reading list, and how its copy of CORA's feed posts stands. Feeds are CORA's: each one there is set to send
-/// its posts to Knowledge, Trove or both, and the ones sent to Trove arrive here in New.
+/// its posts to Knowledge, Trove or both, and the ones sent to Trove arrive here in the Backlog.
 /// </summary>
 /// <param name="KnowledgeError">Why no article says whether CORA has read it, when CORA couldn't be asked.</param>
 public sealed record ArticleBoard(IReadOnlyList<Article> Articles, FeedSyncStatus? Feeds = null, string? KnowledgeError = null);

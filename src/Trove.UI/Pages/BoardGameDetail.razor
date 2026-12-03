@@ -40,6 +40,10 @@
             {
                 <span class="trove-game-owned">Owned</span>
             }
+            else if (game.OnWishlist())
+            {
+                <span class="trove-game-wishlist">Wishlist</span>
+            }
             @if (game.WikidataUrl is { } wikidata)
             {
                 <a class="trove-match-source" href="@wikidata" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>

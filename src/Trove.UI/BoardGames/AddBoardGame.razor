@@ -1,5 +1,5 @@
 @* Adding a game: search Wikidata by name and pick a match, or type the game in. Wikidata not answering, or not
-   knowing the game, opens the typed form with the name already in it. "I own a copy" goes with either way. *@
+   knowing the game, opens the typed form with the name already in it. Owned or wishlist goes with either way; both land in the Backlog. *@
 @inject IBoardGameShelf Shelf
 @using System.Text.Json
 
@@ -18,10 +18,7 @@
             </label>
             <button type="submit" class="trove-button is-primary trove-game-search" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
         </form>
-        <label class="trove-add-cora">
-            <input type="checkbox" @bind="owned" />
-            <span>I own a copy</span>
-        </label>
+        <OwnChoice @bind-Owned="owned" Name="add-game-own" />
 
         @if (error is not null)
         {
@@ -76,17 +73,14 @@
                 <p class="trove-add-note" role="status">@lookupError</p>
             }
             <GameDetailsFields Form="form" IdPrefix="add-game" @ref="fields" />
-            <label class="trove-add-cora">
-                <input type="checkbox" @bind="form.Owned" />
-                <span>I own a copy</span>
-            </label>
+            <OwnChoice @bind-Owned="form.Owned" Name="add-game-own-typed" />
             @if (error is not null)
             {
                 <p class="trove-field-error" role="alert">@error</p>
             }
             <div class="trove-form-actions">
                 <button type="button" class="trove-button is-quiet trove-back-to-search" @onclick="BackToSearch">Search Wikidata instead</button>
-                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@(adding is not null)">@(adding is not null ? "Adding…" : "Add to Up next")</button>
+                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@(adding is not null)">@(adding is not null ? "Adding…" : "Add to Backlog")</button>
             </div>
         </form>
     }
