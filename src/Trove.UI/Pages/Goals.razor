@@ -1,11 +1,253 @@
 @page "/goals"
+@inject IBookLibrary Books
+@inject TimeProvider Time
+@using System.Text.Json
+
+@* The yearly books goal: a target, the books finished that year (each once, however many times or formats), and where
+   an even pace through the year would put you today. Other kinds get goals as their slices land. *@
 
 <PageTitle>Goals · Trove</PageTitle>
 
 <h1>Goals</h1>
-<p class="trove-lead">A goal is a year, a kind and a target, counting finished items or time. Each one shows where steady pace would put you today.</p>
+<p class="trove-lead">A target for the year, and where a steady pace would put you today.</p>
 
-<div class="trove-card">
-    <h2>@DateTime.Today.Year</h2>
-    <p class="trove-empty">No goals yet. Setting goals comes with the first slice, starting with books in any format.</p>
-</div>
+<nav class="trove-year" aria-label="Year">
+    <button type="button" class="trove-icon-button trove-year-back" aria-label="@($"Show {year - 1}")" @onclick="() => ShowAsync(year - 1)"><span aria-hidden="true">‹</span></button>
+    <h2 class="trove-year-label" aria-live="polite">@year</h2>
+    <button type="button" class="trove-icon-button trove-year-next" aria-label="@($"Show {year + 1}")" disabled="@(year > ThisYear)" @onclick="() => ShowAsync(year + 1)"><span aria-hidden="true">›</span></button>
+    @if (year != ThisYear)
+    {
+        <button type="button" class="trove-link-button trove-year-now" @onclick="() => ShowAsync(ThisYear)">Back to @ThisYear</button>
+    }
+</nav>
+
+<section class="trove-card trove-goal" aria-labelledby="goal-books">
+    <div class="trove-goal-head">
+        <h3 id="goal-books">Books</h3>
+        <span class="trove-goal-kind">Print, ebook and audiobook all count</span>
+        @if (goal?.Target is not null && !editing)
+        {
+            <button type="button" class="trove-button is-small is-quiet trove-goal-edit" @onclick="StartEditing">Change target</button>
+        }
+    </div>
+
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your goal didn't load. @loadError</span>
+            <button type="button" class="trove-button is-small" @onclick="() => ShowAsync(year)">Try again</button>
+        </div>
+    }
+    else if (goal is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else
+    {
+        @if (editing || goal.Target is null)
+        {
+            <form class="trove-goal-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                <label class="trove-field">
+                    <span class="trove-field-label">@(goal.Target is null ? $"How many books in {year}?" : "Target")</span>
+                    <input id="goal-target" type="number" inputmode="numeric" min="1" max="1000" step="1" @bind="target" @bind:event="oninput" required />
+                </label>
+                <button type="submit" class="trove-button is-primary" disabled="@saving">@(saving ? "Saving…" : goal.Target is null ? "Set goal" : "Save")</button>
+                @if (goal.Target is not null)
+                {
+                    <button type="button" class="trove-button is-quiet" @onclick="() => editing = false">Cancel</button>
+                    <button type="button" class="trove-button is-quiet is-danger trove-goal-remove" @onclick="RemoveAsync">Remove goal</button>
+                }
+            </form>
+            @if (saveError is not null)
+            {
+                <p class="trove-setup-error" role="alert">@saveError</p>
+            }
+        }
+
+        @if (goal.Target is { } count)
+        {
+            var pace = GoalPace.For(year, count, goal.Finished.Count, Today);
+            <div class="trove-goal-progress">
+                <p class="trove-goal-count"><strong>@goal.Finished.Count</strong> of @count books</p>
+                <div class="trove-goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="@count" aria-valuenow="@Math.Min(goal.Finished.Count, count)"
+                     aria-label="@($"{goal.Finished.Count} of {count} books")">
+                    <span class="trove-goal-fill @(pace.Reached ? "is-reached" : "")" style="width: @Percent(pace.Fraction)"></span>
+                    @if (year == ThisYear && !pace.Reached)
+                    {
+                        <span class="trove-goal-pace" style="left: @Percent(Math.Min(1, pace.YearFraction))" title="Where an even pace puts you today"></span>
+                    }
+                </div>
+                <p class="trove-goal-line @(pace.Ahead < 0 && !pace.Reached ? "is-behind" : "")">@PaceLine(pace, count)</p>
+            </div>
+        }
+        else if (goal.Finished.Count > 0)
+        {
+            <p class="trove-goal-count"><strong>@goal.Finished.Count</strong> @(goal.Finished.Count == 1 ? "book" : "books") finished in @year</p>
+        }
+
+        @if (goal.Finished.Count > 0)
+        {
+            <h4 class="trove-goal-list-head">Finished in @year</h4>
+            <ol class="trove-goal-books" role="list">
+                @foreach (var item in goal.Finished)
+                {
+                    <li class="trove-goal-book" @key="item.Book.Id">
+                        <BookCover CoverId="item.Book.CoverId" Title="@item.Book.Title" Size="'S'" />
+                        <div>
+                            <p class="trove-book-title">@item.Book.Title</p>
+                            <p class="trove-book-author">@string.Join(" · ", Line(item))</p>
+                        </div>
+                    </li>
+                }
+            </ol>
+        }
+        else if (goal.Target is not null)
+        {
+            <p class="trove-empty">Nothing finished in @year yet. Books you move to Done count here.</p>
+        }
+    }
+</section>
+
+<p class="trove-goal-later">Goals for playthroughs, films and games come as each kind lands in Trove.</p>
+
+@code {
+    private int year;
+    private BookGoal? goal;
+    private int? target;
+    private bool editing;
+    private bool saving;
+    private string? loadError;
+    private string? saveError;
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    private int ThisYear => Today.Year;
+
+    protected override Task OnInitializedAsync() => ShowAsync(ThisYear);
+
+    private async Task ShowAsync(int which)
+    {
+        year = which;
+        goal = null;
+        loadError = null;
+        saveError = null;
+        editing = false;
+        try
+        {
+            var loaded = await Books.GetGoalAsync(which);
+            if (which != year)
+            {
+                return; // Another year was picked while this one loaded.
+            }
+
+            goal = loaded;
+            target = goal.Target;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException && which == year)
+        {
+            loadError = ex.Message;
+        }
+        catch (JsonException) when (which == year)
+        {
+            loadError = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+        }
+    }
+
+    private void StartEditing()
+    {
+        target = goal?.Target;
+        editing = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (target is not (>= 1 and <= 1000))
+        {
+            saveError = "A goal is 1 to 1,000 books.";
+            return;
+        }
+
+        await PutAsync(target);
+    }
+
+    private Task RemoveAsync() => PutAsync(null);
+
+    private async Task PutAsync(int? value)
+    {
+        saving = true;
+        saveError = null;
+        try
+        {
+            var which = year;
+            var saved = await Books.SetGoalAsync(which, value);
+            if (which == year)
+            {
+                goal = saved;
+                target = goal.Target;
+                editing = false;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            saveError = $"That didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            saveError = "The goal may have saved, but CORA's answer couldn't be read. Reload to check.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private static string Percent(double fraction) =>
+        (fraction * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    private string PaceLine(GoalPace pace, int count)
+    {
+        if (pace.Reached)
+        {
+            var over = pace.Finished - count;
+            return over == 0 ? "Goal reached." : $"Goal reached, and {BookCount(over)} past it.";
+        }
+
+        if (year < ThisYear)
+        {
+            return $"{BookCount(count - pace.Finished)} short of the goal.";
+        }
+
+        if (year > ThisYear)
+        {
+            return "The year hasn't started.";
+        }
+
+        var left = count - pace.Finished;
+        var weeks = Math.Max(1, (int)Math.Ceiling((new DateOnly(year, 12, 31).DayNumber - Today.DayNumber + 1) / 7.0));
+        return $"{pace.Line}. {BookCount(left)} to go, about {PerWeek(left, weeks)}.";
+    }
+
+    private static string BookCount(int count) => count == 1 ? "1 book" : $"{count:N0} books";
+
+    private static string PerWeek(int books, int weeks)
+    {
+        var rate = (double)books / weeks;
+        return rate >= 1
+            ? $"{rate.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} a week"
+            : $"one every {Math.Max(1, (int)Math.Round(1 / rate))} weeks";
+    }
+
+    private static IEnumerable<string> Line(GoalBook item)
+    {
+        if (item.Book.AuthorLine.Length > 0)
+        {
+            yield return item.Book.AuthorLine;
+        }
+
+        yield return $"Finished {item.Finished.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}";
+        if (item.Book.Rating is { } rating)
+        {
+            yield return $"★ {VideoFormat.Stars(rating)}";
+        }
+    }
+}

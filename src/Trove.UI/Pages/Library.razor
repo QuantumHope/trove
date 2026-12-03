@@ -8,7 +8,11 @@
 <div class="trove-chips" role="list" aria-label="Kinds">
     @foreach (var kind in MediaKinds.All)
     {
-        @if (kind == "Video")
+        @if (kind == "Books")
+        {
+            <a class="trove-chip is-link" role="listitem" href="library/books">Books</a>
+        }
+        else if (kind == "Video")
         {
             <a class="trove-chip is-link" role="listitem" href="library/youtube">Full playthroughs</a>
         }

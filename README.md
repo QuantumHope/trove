@@ -21,11 +21,26 @@ keeps the videos each channel's rule allows (full games only, not "Part 3" uploa
 Skipped. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
 the date. Each CORA account has its own board.
 
+**Books** (Library → Books, `/trove/library/books`) sit on the same five columns. **+ Add** searches Open Library, or
+takes a title and author by hand when Open Library doesn't have it. One book is one card whatever the format: the print
+copy, ebook and audiobook you own are ticks in its menu. Finishing a book asks for a rating and records the day, and a
+reread adds another day. Covers load from `covers.openlibrary.org`; books added without one get it from a slow
+background lookup in CORA, about one a second (three a second once a contact is set under **Admin → Modules → Trove →
+Open Library**).
+
+**Imports** (Books → Import, `/trove/library/books/import`) read a Goodreads library export or an
+[Audible Library Extractor](https://github.com/joonaspaakko/audible-library-extractor) CSV in the browser, show what
+would change, then send it. Goodreads shelves map to-read → Backlog, currently-reading → In progress and read → Done with
+its date and rating. Running an import again only fills gaps; it never undoes a change made in Trove.
+
+**Goals** (`/trove/goals`) holds one books goal a year that counts any format. A book finished twice in one year counts
+once. The page shows how far along the year is against the target and lists the books finished.
+
 **Board games** (Library → Board games, `/trove/library/board-games`): search Wikidata by name and pick the game, or
 type it in, with a picture link if you like, saying whether you own it or want it. Each game has the same five columns,
 a rating, and the plays you log (day, who played, a note); logging a play starts a game that hadn't been. The Backlog
-holds games you own but haven't played and your wishlist, marked apart, and the shelf can show all, owned or wishlist. Each game has its own page listing its
-plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
+holds games you own but haven't played and your wishlist, marked apart, and the shelf can show all, owned or wishlist.
+Each game has its own page listing its plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
 
 ![Board games](docs/screenshots/board-games.png)
 

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Trove.Core.Articles;
+using Trove.Core.Books;
 using Trove.Core.Playthroughs;
 using Trove.UI.Pages;
 
@@ -9,12 +10,14 @@ public sealed class HomeTests : BunitContext
 {
     private readonly PlaythroughBoardTests.FakeLibrary videos = new();
     private readonly ArticleBoardTests.FakeLibrary articles = new();
+    private readonly FakeBookLibrary books = new();
 
     public HomeTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton<IPlaythroughLibrary>(videos);
         Services.AddSingleton<IArticleLibrary>(articles);
+        Services.AddSingleton<IBookLibrary>(books);
     }
 
     [Fact]
@@ -31,6 +34,10 @@ public sealed class HomeTests : BunitContext
         Assert.Equal("library/articles/read/saved", page.Find("[data-article=saved]").GetAttribute("href"));
         Assert.Contains("Up next", page.Find("[data-article=saved]").TextContent, StringComparison.Ordinal);
         Assert.Empty(page.FindAll("[data-article=feed]"));
+
+        // Books: the one in progress first, then the one up next; finished and new ones stay off the shelf.
+        Assert.Equal(["dune", "kings"], page.FindAll("a[data-book]").Select(a => a.GetAttribute("data-book")));
+        Assert.Contains("In progress · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,0 +1,574 @@
+@page "/library/books"
+@inject IBookLibrary Library
+@inject TimeProvider Time
+@using System.Text.Json
+
+<PageTitle>Books · Trove</PageTitle>
+
+@if (Board is null)
+{
+    <h1>Books</h1>
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your books didn't load. @loadError</span>
+            <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<header class="trove-page-header">
+    <div class="trove-page-heading">
+        <h1>Books</h1>
+        <p class="trove-lead trove-board-lead">One card per book, whichever formats you own it in.</p>
+    </div>
+    <div class="trove-toolbar">
+        <a class="trove-button trove-import-link" href="library/books/import">Import</a>
+        <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showIgnored ? "true" : "false")" @onclick="() => showIgnored = !showIgnored">
+            @(showIgnored ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(BookState.Ignored)</span>
+        </button>
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-book" : null)"
+                @onclick="ToggleAdd">+ Add</button>
+    </div>
+</header>
+
+@if (showAdd)
+{
+    <section id="add-book" class="trove-add-panel trove-book-add" aria-labelledby="add-book-heading">
+        <div class="trove-add-head">
+            <h2 id="add-book-heading" class="trove-add-heading">Add a book</h2>
+            <button type="button" class="trove-icon-button trove-add-close" aria-label="Close" title="Close" @onclick="() => showAdd = false"><span aria-hidden="true">✕</span></button>
+        </div>
+        @if (!typing)
+        {
+            <form class="trove-add-fields" role="search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+                <label class="trove-field is-url">
+                    <span class="trove-field-label">Title, author or ISBN</span>
+                    <input id="book-query" type="search" autocomplete="off" placeholder="Search Open Library" enterkeyhint="search"
+                           @bind="query" @bind:event="oninput" maxlength="200" required @ref="queryInput" />
+                </label>
+                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
+            </form>
+
+            @if (search is { Error: { } searchError })
+            {
+                <div class="trove-banner is-error" role="alert">
+                    <span>Open Library couldn't be searched. @searchError</span>
+                    <button type="button" class="trove-button is-small" @onclick="StartTyping">Add it by hand</button>
+                </div>
+            }
+            else if (search is not null)
+            {
+                @if (search.Results.Count == 0)
+                {
+                    <p class="trove-empty trove-book-none">Open Library has nothing for "@search.Query".</p>
+                }
+                else
+                {
+                    <ul class="trove-book-results" role="list" aria-label="Results">
+                        @foreach (var result in search.Results)
+                        {
+                            <li class="trove-book-result" @key="result.WorkKey" data-work="@result.WorkKey">
+                                <BookCover CoverId="result.CoverId" Title="@result.Title" Size="'S'" />
+                                <div class="trove-book-result-body">
+                                    <p class="trove-book-title">@result.Title</p>
+                                    <p class="trove-book-author">@string.Join(" · ", ResultLine(result))</p>
+                                </div>
+                                @if (result.SavedId is { } savedId && Board.Books.FirstOrDefault(b => b.Id == savedId) is { } saved)
+                                {
+                                    <span class="trove-book-saved">In @saved.State.Label()</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="trove-button is-small trove-book-add" disabled="@(addingWork == result.WorkKey)"
+                                            aria-label="@($"Add {result.Title}")" @onclick="() => AddResultAsync(result)">@(addingWork == result.WorkKey ? "Adding…" : "Add")</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                <p class="trove-book-add-foot">
+                    Not the right one? <button type="button" class="trove-link-button trove-book-type" @onclick="StartTyping">Add it by hand</button>
+                    · Results from <a href="https://openlibrary.org" target="_blank" rel="noopener noreferrer">Open Library</a>
+                </p>
+            }
+        }
+        else
+        {
+            <form class="trove-add-fields" @onsubmit="AddTypedAsync" @onsubmit:preventDefault>
+                <label class="trove-field is-title">
+                    <span class="trove-field-label">Title</span>
+                    <input id="book-title" type="text" autocomplete="off" @bind="typedTitle" @bind:event="oninput" maxlength="300" required @ref="titleInput" />
+                </label>
+                <label class="trove-field is-title">
+                    <span class="trove-field-label">Author <span class="trove-field-optional">optional</span></span>
+                    <input id="book-author" type="text" autocomplete="off" placeholder="Separate several with commas" @bind="typedAuthor" @bind:event="oninput" maxlength="400" />
+                </label>
+                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@adding">@(adding ? "Adding…" : "Add to Up next")</button>
+            </form>
+            <p class="trove-book-add-foot">
+                Trove looks for its cover on Open Library afterwards. <button type="button" class="trove-link-button" @onclick="() => typing = false">Back to search</button>
+            </p>
+        }
+    </section>
+}
+
+@if (Board.Lookup is { Pending: > 0 } lookup)
+{
+    <div class="trove-banner trove-book-lookup @(lookup.LastError is null ? "" : "is-warning")" role="status">
+        @if (lookup.LastError is { } lookupError)
+        {
+            <span>@BookCount(lookup.Pending) still need a cover, and Open Library didn't answer the last try. @lookupError Trove keeps trying by itself.</span>
+        }
+        else
+        {
+            <span>Finding covers for @BookCount(lookup.Pending) on Open Library. They fill in as they're found.</span>
+        }
+        <button type="button" class="trove-button is-small" @onclick="LoadAsync">Refresh</button>
+    </div>
+}
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (Board.Books.Count == 0)
+{
+    <div class="trove-book-start">
+        <h2>Bring your books in</h2>
+        <p>Search for a book with Add, or bring in the library you already keep.</p>
+        <div class="trove-setup-actions">
+            <a class="trove-button" href="library/books/import?from=goodreads">Import from Goodreads</a>
+            <a class="trove-button" href="library/books/import?from=audible">Import from Audible</a>
+        </div>
+    </div>
+}
+
+<div class="trove-tabs" role="tablist" aria-label="Columns">
+    @foreach (var state in BookStates.All)
+    {
+        <button type="button" role="tab" class="trove-tab @(state == tab ? "is-active" : "")" aria-selected="@(state == tab ? "true" : "false")" @onclick="() => tab = state">
+            @state.Label() <span class="trove-count">@Count(state)</span>
+        </button>
+    }
+</div>
+
+<section class="trove-video-board trove-book-board">
+    @foreach (var state in VisibleColumns)
+    {
+        <div class="trove-video-column @(state == tab ? "is-current" : "")" aria-label="@state.Label()">
+            <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
+            @foreach (var book in InColumn(state).Take(Shown(state)))
+            {
+                <BookRow @key="book.Id" Book="book" OnMove="MoveAsync" OnRate="b => rating = (b, b.State)" OnToggleOwned="ToggleOwnedAsync" OnRemove="RemoveAsync" />
+            }
+            @if (Count(state) > Shown(state))
+            {
+                <button type="button" class="trove-button is-quiet trove-show-more" @onclick="() => more[state] = Shown(state) + Page">
+                    Show @Math.Min(Page, Count(state) - Shown(state)) more of @Count(state)
+                </button>
+            }
+            @if (Count(state) == 0)
+            {
+                <p class="trove-empty">@Empty(state)</p>
+            }
+        </div>
+    }
+</section>
+
+<p class="trove-credit">Covers and details from <a href="https://openlibrary.org" target="_blank" rel="noopener noreferrer">Open Library</a>.</p>
+
+@if (rating is { } pending)
+{
+    <RatingDialog Subject="@pending.Book.Title" Initial="pending.Book.Rating"
+                  OnDone="r => FinishRatingAsync(pending.Book, pending.To, r)" OnCancel="() => rating = null" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    // A big Goodreads library is thousands of books; each column shows them a page at a time.
+    private const int Page = 50;
+
+    private bool showIgnored;
+    private bool showAdd;
+    private bool typing;
+    private bool focusQuery;
+    private bool focusTitle;
+    private ElementReference queryInput;
+    private ElementReference titleInput;
+    private Notice? notice;
+    private bool adding;
+    private bool searching;
+    private string? addingWork;
+    private string query = "";
+    private string typedTitle = "";
+    private string typedAuthor = "";
+    private BookSearchResponse? search;
+    private string? message;
+    private string? loadError;
+    private BookState tab = BookState.ReadNext;
+    private (Book Book, BookState To)? rating;
+    private readonly Dictionary<BookState, int> more = [];
+
+    private BookBoard? Board;
+
+    private IEnumerable<BookState> VisibleColumns =>
+        showIgnored || tab == BookState.Ignored ? BookStates.All : BookStates.Columns;
+
+    // The browser's own date, so a book finished late in the evening counts on the person's day.
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            var board = await Library.GetBoardAsync();
+            // With nothing in progress yet, open on whichever column has books so the board isn't blank.
+            if (Board is null && !board.Books.Any(b => b.State == tab))
+            {
+                tab = BookStates.Columns.FirstOrDefault(s => board.Books.Any(b => b.State == s), tab);
+            }
+
+            Board = board;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            var reason = ex is JsonException ? UnreadableAnswer : ex.Message;
+            // Once books are showing, keep them and say the refresh failed, so a stale board doesn't pass for a fresh one.
+            if (Board is null)
+            {
+                loadError = reason;
+            }
+            else
+            {
+                message = $"Your books didn't refresh. {reason}";
+            }
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private static string BookCount(int count) => count == 1 ? "1 book" : $"{count:N0} books";
+
+    private int Count(BookState state) => Board?.Books.Count(b => b.State == state) ?? 0;
+
+    private int Shown(BookState state) => more.GetValueOrDefault(state, Page);
+
+    // Done is most recently finished first; everything else is newest first, as CORA sends it.
+    private IEnumerable<Book> InColumn(BookState state)
+    {
+        var books = Board!.Books.Where(b => b.State == state);
+        return state == BookState.Done ? books.OrderByDescending(b => b.Reads.Count > 0 ? b.Reads[0] : DateOnly.MinValue) : books;
+    }
+
+    private static string Empty(BookState state) => state switch
+    {
+        BookState.New => "Books you import from a want-to-read list land here.",
+        BookState.ReadNext => "Press Add to find a book to read next.",
+        BookState.Reading => "Nothing open right now.",
+        BookState.Done => "Books you finish land here.",
+        _ => "Nothing skipped.",
+    };
+
+    private static IEnumerable<string> ResultLine(BookSearchResult result)
+    {
+        if (result.AuthorLine.Length > 0)
+        {
+            yield return result.AuthorLine;
+        }
+
+        if (result.FirstPublishYear is { } year)
+        {
+            yield return year.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void ToggleAdd()
+    {
+        showAdd = !showAdd;
+        typing = false;
+        focusQuery = showAdd;
+    }
+
+    private void StartTyping()
+    {
+        typing = true;
+        if (string.IsNullOrWhiteSpace(typedTitle) && !string.IsNullOrWhiteSpace(query))
+        {
+            typedTitle = query.Trim();
+        }
+
+        focusTitle = true;
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return;
+        }
+
+        searching = true;
+        try
+        {
+            search = await Library.SearchAsync(query.Trim());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            search = new BookSearchResponse(query.Trim(), [], ex.Message);
+        }
+        catch (JsonException)
+        {
+            search = new BookSearchResponse(query.Trim(), [], UnreadableAnswer);
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    private async Task AddResultAsync(BookSearchResult result)
+    {
+        addingWork = result.WorkKey;
+        try
+        {
+            await AddAsync(AddBookRequest.From(result));
+        }
+        finally
+        {
+            addingWork = null;
+        }
+    }
+
+    private async Task AddTypedAsync()
+    {
+        adding = true;
+        try
+        {
+            var authors = typedAuthor.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (await AddAsync(new AddBookRequest(typedTitle.Trim(), authors)))
+            {
+                typedTitle = "";
+                typedAuthor = "";
+                typing = false;
+                showAdd = false;
+            }
+        }
+        finally
+        {
+            adding = false;
+        }
+    }
+
+    private async Task<bool> AddAsync(AddBookRequest request)
+    {
+        message = null;
+        try
+        {
+            var result = await Library.AddAsync(request with { Today = Today });
+            Board = Board! with { Books = [result.Book, .. Board.Books.Where(b => b.Id != result.Book.Id)] };
+            // The result now reads "In {column}" instead of offering Add again.
+            if (search is not null && result.Book.WorkKey is { } work)
+            {
+                search = search with { Results = [.. search.Results.Select(r => r.WorkKey == work ? r with { SavedId = result.Book.Id } : r)] };
+            }
+
+            tab = result.Book.State;
+            var book = result.Book;
+            notice = result.AlreadySaved
+                ? new Notice($"{book.Title} was already in Trove. It's in {book.State.Label()}.")
+                : new Notice($"Added {book.Title} to {book.State.Label()}",
+                    Undo: () => SaveAsync(async () =>
+                    {
+                        await Library.RemoveAsync(book.Id);
+                        Board = Board! with { Books = [.. Board.Books.Where(b => b.Id != book.Id)] };
+                    }));
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            message = ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            message = $"That book didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            message = $"That book may have saved. {UnreadableAnswer}";
+        }
+
+        return false;
+    }
+
+    private async Task MoveAsync((Book Book, BookState State) move)
+    {
+        // Finishing a book asks for a rating first, as finishing a playthrough does.
+        if (move.State == BookState.Done)
+        {
+            rating = (move.Book, BookState.Done);
+            return;
+        }
+
+        var before = move.Book;
+        if (await SaveAsync(() => PutAsync(before.Id, move.State)))
+        {
+            notice = new Notice(
+                move.State == BookState.Ignored ? $"Skipped {before.Title}" : $"Moved {before.Title} to {move.State.Label()}",
+                Undo: () => SaveAsync(() => PutBackAsync(before)));
+        }
+    }
+
+    // to: Done when the dialog came from a move; the book's own column when it came from Rate.
+    private async Task FinishRatingAsync(Book before, BookState to, decimal? stars)
+    {
+        rating = null;
+        var moving = before.State != to;
+        if (moving && !await SaveAsync(() => PutAsync(before.Id, to)))
+        {
+            return;
+        }
+
+        // "No rating" takes an earlier rating off, as the dialog says. The move has already saved, so a rating that
+        // doesn't still leaves the book finished, with an Undo.
+        var rated = stars == before.Rating || await SaveAsync(
+            async () => Replace(await Library.RateAsync(before.Id, stars)),
+            moving ? $"{before.Title} is finished, but its rating didn't save." : "That rating didn't save.");
+        if (!rated && !moving)
+        {
+            return;
+        }
+
+        var text = moving
+            ? rated && stars is { } given ? $"Finished {before.Title}, {VideoFormat.Stars(given)} stars" : $"Finished {before.Title}"
+            : stars is { } changed ? $"Rated {before.Title} {VideoFormat.Stars(changed)} stars" : $"Took the rating off {before.Title}";
+        notice = new Notice(text, Undo: () => SaveAsync(() => PutBackAsync(before)));
+    }
+
+    private async Task ToggleOwnedAsync((Book Book, BookFormat Format) toggle)
+    {
+        var before = toggle.Book;
+        var owns = before.Owned.Contains(toggle.Format);
+        IReadOnlyList<BookFormat> owned = owns
+            ? [.. before.Owned.Where(f => f != toggle.Format)]
+            : [.. BookStates.Formats.Where(f => f == toggle.Format || before.Owned.Contains(f))];
+        if (await SaveAsync(async () => Replace(await Library.SetOwnedAsync(before.Id, owned))))
+        {
+            var noun = toggle.Format.Label().ToLowerInvariant();
+            notice = new Notice(
+                owns ? $"{before.Title}: no longer marked as owned in {noun}" : $"{before.Title}: you own it in {noun}",
+                Undo: () => SaveAsync(async () => Replace(await Library.SetOwnedAsync(before.Id, before.Owned))));
+        }
+    }
+
+    private async Task PutAsync(string id, BookState state) =>
+        Replace(await Library.MoveAsync(id, new MoveBookRequest(state, Today)));
+
+    // Back to the column it was in, with its rating. Moving back into Done gives it back its last day, and a book that
+    // was in Done with no finish day goes back without one. Moving out of Done takes back the day the finish added, by
+    // that day and not today's, so an Undo just after midnight still takes it back.
+    private async Task PutBackAsync(Book before)
+    {
+        var now = Board!.Books.FirstOrDefault(b => b.Id == before.Id);
+        if (now is not null && now.State != before.State)
+        {
+            var added = now.Reads.Except(before.Reads).Cast<DateOnly?>().FirstOrDefault();
+            var request = before.State == BookState.Done
+                ? before.Reads.Count == 0 ? new MoveBookRequest(before.State, KeepReads: true) : new MoveBookRequest(before.State, before.Reads[0])
+                : added is { } day ? new MoveBookRequest(before.State, day) : new MoveBookRequest(before.State, KeepReads: true);
+            Replace(await Library.MoveAsync(before.Id, request));
+        }
+
+        if (now is not null && now.Rating != before.Rating)
+        {
+            Replace(await Library.RateAsync(before.Id, before.Rating));
+        }
+    }
+
+    private void Replace(Book saved) =>
+        Board = Board! with { Books = [.. Board.Books.Select(b => b.Id == saved.Id ? saved : b)] };
+
+    private async Task RemoveAsync(Book book)
+    {
+        var removed = await SaveAsync(async () =>
+        {
+            await Library.RemoveAsync(book.Id);
+            Board = Board! with { Books = [.. Board.Books.Where(b => b.Id != book.Id)] };
+        });
+        if (removed)
+        {
+            notice = new Notice($"Removed {book.Title}", Undo: () => SaveAsync(async () =>
+            {
+                try
+                {
+                    var back = await BookRestore.RestoreAsync(Library, book);
+                    Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                }
+                catch (BookRestoreIncompleteException ex)
+                {
+                    // Show the book as far as it got back, and say what to check.
+                    Board = Board! with { Books = [ex.Restored, .. Board.Books.Where(b => b.Id != ex.Restored.Id)] };
+                    throw;
+                }
+            }));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (focusQuery && showAdd && !typing)
+            {
+                focusQuery = false;
+                await queryInput.FocusAsync();
+            }
+            else if (focusTitle && typing)
+            {
+                focusTitle = false;
+                await titleInput.FocusAsync();
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException)
+        {
+        }
+    }
+
+    /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
+    private async Task<bool> SaveAsync(Func<Task> change, string failure = "That change didn't save.")
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = null;
+            message = $"{failure} {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = null;
+            message = UnreadableAnswer;
+        }
+
+        return false;
+    }
+}
