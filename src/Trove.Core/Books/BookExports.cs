@@ -32,7 +32,8 @@ public static class BookExports
 
         var header = Header.Of(rows.Current);
         ExportLayout layout;
-        if (header.Has("Exclusive Shelf") && header.Has("Title"))
+        // Audible Library Extractor's Goodreads-style file has Bookshelves but no Exclusive Shelf.
+        if (header.Has("Title") && (header.Has("Exclusive Shelf") || header.Has("Bookshelves")))
         {
             layout = ExportLayout.Goodreads;
         }
@@ -67,7 +68,12 @@ public static class BookExports
 
     private static ImportBookRow Goodreads(Row row, BookSource source)
     {
-        var state = row["Exclusive Shelf"]?.Trim().ToLowerInvariant() switch
+        // Goodreads' own file says the shelf in Exclusive Shelf. The extractor's puts it first in Bookshelves, followed by
+        // other shelves, space-separated: "read audible audiobook science-fiction".
+        var shelf = row["Exclusive Shelf"] is { Length: > 0 } exclusive
+            ? exclusive
+            : (row["Bookshelves"] ?? "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        var state = shelf?.Trim().ToLowerInvariant() switch
         {
             "read" => BookState.Done,
             "currently-reading" => BookState.Reading,
@@ -94,6 +100,7 @@ public static class BookExports
             Authors: authors,
             State: state,
             Isbn: Isbn(row["ISBN13"]) ?? Isbn(row["ISBN"]),
+            Asin: row["ASIN"]?.Trim() is { Length: > 0 } asin ? asin : null,
             GoodreadsId: row["Book Id"]?.Trim() is { Length: > 0 } id ? id : null,
             Rating: rating is >= 1 and <= 5 ? rating : null,
             Finished: Date(row["Date Read"]),
@@ -106,10 +113,12 @@ public static class BookExports
     private static ImportBookRow Audible(Row row)
     {
         var progress = (row["Progress", "Status", "Listening status"] ?? "").Trim().ToLowerInvariant();
+        // The extractor itself treats any progress that says "finished" as finished.
         var state = progress switch
         {
-            "finished" or "100%" or "done" or "completed" => BookState.Done,
             "" or "not started" or "0%" or "unstarted" => BookState.New,
+            _ when progress.Contains("finished", StringComparison.Ordinal)
+                || progress is "100%" or "done" or "completed" => BookState.Done,
             _ => BookState.Reading,
         };
 

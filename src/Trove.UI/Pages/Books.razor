@@ -246,13 +246,18 @@
 
             Board = board;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
-            loadError = ex.Message;
-        }
-        catch (JsonException)
-        {
-            loadError = UnreadableAnswer;
+            var reason = ex is JsonException ? UnreadableAnswer : ex.Message;
+            // Once books are showing, keep them and say the refresh failed, so a stale board doesn't pass for a fresh one.
+            if (Board is null)
+            {
+                loadError = reason;
+            }
+            else
+            {
+                message = $"Your books didn't refresh. {reason}";
+            }
         }
     }
 
@@ -434,28 +439,25 @@
     {
         rating = null;
         var moving = before.State != to;
-        var saved = await SaveAsync(async () =>
+        if (moving && !await SaveAsync(() => PutAsync(before.Id, to)))
         {
-            if (moving)
-            {
-                await PutAsync(before.Id, to);
-            }
-
-            // "No rating" takes an earlier rating off, as the dialog says.
-            if (stars != before.Rating)
-            {
-                var rated = await Library.RateAsync(before.Id, stars);
-                Replace(rated);
-            }
-        });
-
-        if (saved)
-        {
-            var text = moving
-                ? stars is { } given ? $"Finished {before.Title}, {VideoFormat.Stars(given)} stars" : $"Finished {before.Title}"
-                : stars is { } changed ? $"Rated {before.Title} {VideoFormat.Stars(changed)} stars" : $"Took the rating off {before.Title}";
-            notice = new Notice(text, Undo: () => SaveAsync(() => PutBackAsync(before)));
+            return;
         }
+
+        // "No rating" takes an earlier rating off, as the dialog says. The move has already saved, so a rating that
+        // doesn't still leaves the book finished, with an Undo.
+        var rated = stars == before.Rating || await SaveAsync(
+            async () => Replace(await Library.RateAsync(before.Id, stars)),
+            moving ? $"{before.Title} is finished, but its rating didn't save." : "That rating didn't save.");
+        if (!rated && !moving)
+        {
+            return;
+        }
+
+        var text = moving
+            ? rated && stars is { } given ? $"Finished {before.Title}, {VideoFormat.Stars(given)} stars" : $"Finished {before.Title}"
+            : stars is { } changed ? $"Rated {before.Title} {VideoFormat.Stars(changed)} stars" : $"Took the rating off {before.Title}";
+        notice = new Notice(text, Undo: () => SaveAsync(() => PutBackAsync(before)));
     }
 
     private async Task ToggleOwnedAsync((Book Book, BookFormat Format) toggle)
@@ -477,16 +479,18 @@
     private async Task PutAsync(string id, BookState state) =>
         Replace(await Library.MoveAsync(id, new MoveBookRequest(state, Today)));
 
-    // Back to the column it was in, with its rating. Moving out of Done "today" takes back a read made today, and moving
-    // back into Done gives it back its last day; a book that was in Done with no finish day goes back without one.
+    // Back to the column it was in, with its rating. Moving back into Done gives it back its last day, and a book that
+    // was in Done with no finish day goes back without one. Moving out of Done takes back the day the finish added, by
+    // that day and not today's, so an Undo just after midnight still takes it back.
     private async Task PutBackAsync(Book before)
     {
         var now = Board!.Books.FirstOrDefault(b => b.Id == before.Id);
         if (now is not null && now.State != before.State)
         {
-            var request = before.State == BookState.Done && before.Reads.Count == 0
-                ? new MoveBookRequest(before.State, KeepReads: true)
-                : new MoveBookRequest(before.State, before.State == BookState.Done ? before.Reads[0] : Today);
+            var added = now.Reads.Except(before.Reads).Cast<DateOnly?>().FirstOrDefault();
+            var request = before.State == BookState.Done
+                ? before.Reads.Count == 0 ? new MoveBookRequest(before.State, KeepReads: true) : new MoveBookRequest(before.State, before.Reads[0])
+                : added is { } day ? new MoveBookRequest(before.State, day) : new MoveBookRequest(before.State, KeepReads: true);
             Replace(await Library.MoveAsync(before.Id, request));
         }
 
@@ -546,7 +550,7 @@
     }
 
     /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
-    private async Task<bool> SaveAsync(Func<Task> change)
+    private async Task<bool> SaveAsync(Func<Task> change, string failure = "That change didn't save.")
     {
         message = null;
         try
@@ -557,7 +561,7 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            message = $"{failure} {ex.Message}";
         }
         catch (JsonException)
         {

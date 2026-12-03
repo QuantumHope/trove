@@ -1,7 +1,7 @@
 // Keyboard and focus for a row's ⋯ menu (Board/RowMenu.razor): arrow keys, Home and End move between the items, and
 // the menu closes when focus leaves it, such as tabbing past the last item.
 export function attach(list, owner) {
-    const items = () => [...list.querySelectorAll('[role="menuitem"]')];
+    const items = () => [...list.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')];
     list.addEventListener("keydown", (e) => {
         const all = items();
         if (all.length === 0) return;

@@ -15,6 +15,16 @@ internal sealed class DecemberClock : TimeProvider
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }
 
+/// <summary>A clock a test can move, to cross midnight between two presses.</summary>
+internal sealed class MovableClock(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now;
+
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+}
+
 public sealed class BookBoardTests : BunitContext
 {
     private readonly FakeBookLibrary library = new();
@@ -173,6 +183,53 @@ public sealed class BookBoardTests : BunitContext
     }
 
     [Fact]
+    public void An_undo_just_after_midnight_still_takes_back_the_finish()
+    {
+        var clock = new MovableClock(new DateTimeOffset(2026, 12, 3, 23, 59, 0, TimeSpan.Zero));
+        Services.AddSingleton<TimeProvider>(clock);
+        var page = Render<Books>();
+        page.Find("[data-book=dune] .trove-book-forward").Click();
+        page.FindAll(".trove-dialog-actions button").Single(b => b.TextContent == "Save").Click();
+
+        clock.Now = new DateTimeOffset(2026, 12, 4, 0, 1, 0, TimeSpan.Zero);
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(new MoveBookRequest(BookState.Reading, new DateOnly(2026, 12, 3)), library.Moves.Last().Request);
+        Assert.Empty(library.Books.Single(b => b.Id == "dune").Reads);
+    }
+
+    [Fact]
+    public void A_finish_whose_rating_fails_stays_finished_with_an_undo()
+    {
+        library.RateFailure = new HttpRequestException("CORA didn't answer.");
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-book-forward").Click();
+        page.Find(".trove-dialog [role=slider]").KeyDown("End");
+        page.FindAll(".trove-dialog-actions button").Single(b => b.TextContent == "Save").Click();
+
+        Assert.Equal(BookState.Done, library.Books.Single(b => b.Id == "dune").State);
+        Assert.Contains("Dune is finished, but its rating didn't save. CORA didn't answer.", page.Find(".trove-banner").TextContent, StringComparison.Ordinal);
+        var toast = page.Find(".trove-undo").TextContent;
+        Assert.Contains("Finished Dune", toast, StringComparison.Ordinal);
+        Assert.DoesNotContain("stars", toast, StringComparison.Ordinal);
+        Assert.NotNull(page.Find(".trove-undo button"));
+    }
+
+    [Fact]
+    public void A_refresh_that_fails_keeps_the_books_and_says_so()
+    {
+        library.Lookup = new BookLookupStatus(2, null, null); // Refresh shows while covers are still being found.
+        var page = Render<Books>();
+        library.LoadFailure = "CORA didn't answer.";
+
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Refresh").Click();
+
+        Assert.Contains("Your books didn't refresh. CORA didn't answer.", page.Find(".trove-banner.is-error").TextContent, StringComparison.Ordinal);
+        Assert.NotEmpty(page.FindAll("[data-book=dune]"));
+    }
+
+    [Fact]
     public void Owning_another_format_keeps_one_card()
     {
         var page = Render<Books>();
@@ -292,6 +349,23 @@ public sealed class ImportBooksTests : BunitContext
         var row = library.Imports.Single().Rows.Single();
         Assert.Equal(BookSource.Audible, library.Imports.Single().Source);
         Assert.Equal([BookFormat.Audiobook], row.Owned);
+    }
+
+    [Fact]
+    public void Going_back_to_goodreads_in_the_address_selects_it_and_drops_the_audible_file()
+    {
+        var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        navigation.NavigateTo("library/books/import?from=audible");
+        var page = Render<ImportBooks>();
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(
+            "Title,Authors,ASIN,Progress\nProject Hail Mary,Andy Weir,B08G9PRS1K,Finished\n", "library.csv"));
+        Assert.NotEmpty(page.FindAll(".trove-import-preview"));
+
+        navigation.NavigateTo("library/books/import?from=goodreads");
+        page.Render();
+
+        Assert.Equal("true", page.Find("[data-source=Goodreads]").GetAttribute("aria-checked"));
+        Assert.Empty(page.FindAll(".trove-import-preview"));
     }
 }
 

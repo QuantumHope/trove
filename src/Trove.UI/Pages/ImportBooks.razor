@@ -16,7 +16,7 @@
     @foreach (var option in new[] { BookSource.Goodreads, BookSource.Audible })
     {
         <button type="button" role="radio" aria-checked="@(source == option ? "true" : "false")" class="trove-segment @(source == option ? "is-active" : "")"
-                data-source="@option" @onclick="() => Choose(option)">@option</button>
+                data-source="@option" disabled="@busy" @onclick="() => Choose(option)">@option</button>
     }
 </div>
 
@@ -58,7 +58,7 @@
     else if (done is { } result)
     {
         <div class="trove-import-result" role="status">
-            <h3>Imported from @source</h3>
+            <h3>Imported from @fileSource</h3>
             <p>@Summary(result)</p>
             @if (result.Added > 0)
             {
@@ -102,6 +102,7 @@
 
     private BookSource source = BookSource.Goodreads;
     private BookExport? file;
+    private BookSource fileSource;
     private string fileName = "";
     private ImportBooksResult? preview;
     private ImportBooksResult? done;
@@ -110,11 +111,15 @@
 
     [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
 
+    // The address says which source, both ways: back to ?from=goodreads selects Goodreads again. A change of source
+    // drops any file read for the other one, since it was read as that source's layout.
     protected override void OnParametersSet()
     {
-        if (string.Equals(From, "audible", StringComparison.OrdinalIgnoreCase))
+        var asked = string.Equals(From, "audible", StringComparison.OrdinalIgnoreCase) ? BookSource.Audible : BookSource.Goodreads;
+        if (asked != source)
         {
-            source = BookSource.Audible;
+            source = asked;
+            Reset();
         }
     }
 
@@ -142,6 +147,8 @@
     {
         Reset();
         busy = true;
+        // The source the file is read as, kept for the import too, whatever the page shows by then.
+        var from = source;
         try
         {
             var picked = e.File;
@@ -159,7 +166,12 @@
                 text = await reader.ReadToEndAsync();
             }
 
-            var read = BookExports.Read(text, source);
+            if (from != source)
+            {
+                return; // The source changed while the file was read; the page has started over.
+            }
+
+            var read = BookExports.Read(text, from);
             if (read.Rows.Count == 0)
             {
                 error = "That file has no books in it.";
@@ -172,8 +184,13 @@
                 return;
             }
 
-            file = read;
-            preview = await Library.ImportAsync(new ImportBooksRequest(source, read.Rows, DryRun: true));
+            var plan = await Library.ImportAsync(new ImportBooksRequest(from, read.Rows, DryRun: true));
+            if (from == source)
+            {
+                file = read;
+                fileSource = from;
+                preview = plan;
+            }
         }
         catch (FormatException ex)
         {
@@ -208,7 +225,7 @@
         error = null;
         try
         {
-            done = await Library.ImportAsync(new ImportBooksRequest(source, file.Rows));
+            done = await Library.ImportAsync(new ImportBooksRequest(fileSource, file.Rows));
             preview = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)

@@ -57,6 +57,26 @@ public sealed class BookExportTests
     }
 
     [Fact]
+    public void The_extractors_goodreads_style_file_takes_the_shelf_from_bookshelves()
+    {
+        // The columns Audible Library Extractor writes for its Goodreads layout: no Exclusive Shelf, and the shelf is the
+        // first word of Bookshelves.
+        const string text = "Date Read,My Review,Title,Bookshelves,Author,Publisher,My Rating,Average Rating,Binding,"
+            + "Year Published,Date Added,ISBN,ISBN13,ASIN\r\n"
+            + ",,Project Hail Mary,read audible audiobook science-fiction,Andy Weir,Audible Studios,5,4.8,Audible Audio,2021,2026-12-03,,,B08G9PRS1K\r\n"
+            + ",,Leviathan Wakes,currently-reading audible audiobook,James S. A. Corey,Recorded Books,,4.5,Audible Audio,2011,2026-12-03,,,B0057DN2NG\r\n"
+            + ",,Dune,to-read audible audiobook,Frank Herbert,Macmillan,,4.6,Audible Audio,2007,2026-12-03,,,B002V1OF70\r\n";
+
+        var export = BookExports.Read(text, BookSource.Audible);
+
+        Assert.Equal(ExportLayout.Goodreads, export.Layout);
+        Assert.Equal([BookState.Done, BookState.Reading, BookState.New], export.Rows.Select(r => r.State));
+        Assert.Equal("B08G9PRS1K", export.Rows[0].Asin);
+        Assert.Equal(5m, export.Rows[0].Rating);
+        Assert.All(export.Rows, r => Assert.Equal([BookFormat.Audiobook], r.Owned));
+    }
+
+    [Fact]
     public void Audible_library_extractor_columns_are_read_by_name()
     {
         const string text = "Title,Subtitle,Authors,Narrators,ASIN,ISBN 13,Progress,My rating,Added,Release date\n"

@@ -92,9 +92,17 @@ internal sealed class FakeBookLibrary : IBookLibrary
         return Task.FromResult(moved);
     }
 
+    /// <summary>When set, every rating fails with it.</summary>
+    public Exception? RateFailure { get; set; }
+
     public Task<Book> RateAsync(string id, decimal? rating, CancellationToken cancellationToken = default)
     {
         Ratings.Add((id, rating));
+        if (RateFailure is not null)
+        {
+            throw RateFailure;
+        }
+
         var rated = Find(id) with { Rating = rating };
         Replace(rated);
         return Task.FromResult(rated);
