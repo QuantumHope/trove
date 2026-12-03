@@ -1,0 +1,49 @@
+@* A book's cover from Open Library, or, until one is found (or when there is none), a plain card with the title's
+   first letters so the row keeps its shape. The image is decorative: the title is always beside it. *@
+
+<span class="trove-cover @(Size == 'S' ? "is-small" : "") @(src is null ? "is-blank" : "")" aria-hidden="true">
+    @if (src is not null)
+    {
+        <img src="@src" alt="" loading="lazy" @onerror="() => failed = true" />
+    }
+    else
+    {
+        <span class="trove-cover-initials">@Initials</span>
+    }
+</span>
+
+@code {
+    private bool failed;
+    private long? shown;
+
+    [Parameter] public long? CoverId { get; set; }
+
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>S or M: Open Library's small or medium picture.</summary>
+    [Parameter] public char Size { get; set; } = 'M';
+
+    private string? src => failed ? null : Covers.Url(CoverId, Size);
+
+    protected override void OnParametersSet()
+    {
+        // A cover that arrives later (the lookup found it) gets its own try.
+        if (shown != CoverId)
+        {
+            shown = CoverId;
+            failed = false;
+        }
+    }
+
+    private string Initials
+    {
+        get
+        {
+            var words = Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w is not ("The" or "A" or "An") && char.IsLetterOrDigit(w[0]))
+                .Take(2)
+                .Select(w => char.ToUpperInvariant(w[0]));
+            return string.Concat(words);
+        }
+    }
+}

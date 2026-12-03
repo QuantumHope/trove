@@ -112,7 +112,7 @@
 
 @if (rating && video is not null)
 {
-    <RatingDialog Video="video" OnDone="FinishAsync" OnCancel="() => rating = false" />
+    <RatingDialog Subject="@VideoTitle.Split(video.Title).Game" Initial="video.Rating" OnDone="FinishAsync" OnCancel="() => rating = false" />
 }
 
 @code {

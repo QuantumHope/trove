@@ -1,0 +1,254 @@
+@page "/library/books/import"
+@inject IBookLibrary Library
+@inject NavigationManager Navigation
+@using System.Text.Json
+
+@* Bring a library in from a file. The file is read here in the browser and only the rows go to CORA: first as a dry run,
+   so the page can say what would change, then for real. An import only fills gaps, so running it again is safe. *@
+
+<PageTitle>Import books · Trove</PageTitle>
+
+<p class="trove-back"><a href="library/books">← Books</a></p>
+<h1>Import books</h1>
+<p class="trove-lead">Bring in the library you already keep. An import only adds what Trove doesn't have, so it never undoes a change you made here, and running it again is safe.</p>
+
+<div class="trove-segmented" role="radiogroup" aria-label="Import from">
+    @foreach (var option in new[] { BookSource.Goodreads, BookSource.Audible })
+    {
+        <button type="button" role="radio" aria-checked="@(source == option ? "true" : "false")" class="trove-segment @(source == option ? "is-active" : "")"
+                data-source="@option" @onclick="() => Choose(option)">@option</button>
+    }
+</div>
+
+<section class="trove-card trove-import" aria-labelledby="import-steps">
+    <h2 id="import-steps">@(source == BookSource.Goodreads ? "Export from Goodreads" : "Export from Audible")</h2>
+    @if (source == BookSource.Goodreads)
+    {
+        <ol class="trove-steps">
+            <li>On goodreads.com, open <strong>My Books</strong>.</li>
+            <li>Under <strong>Tools</strong>, choose <strong>Import and export</strong>, then press <strong>Export Library</strong>.</li>
+            <li>When the link appears, download the file, then pick it below.</li>
+        </ol>
+        <p class="trove-import-map">Want to read goes to New, Currently reading to In progress, and Read to Done with the day you finished it and your rating. A book counts as owned only where Goodreads says you own a copy.</p>
+    }
+    else
+    {
+        <ol class="trove-steps">
+            <li>Add the <strong>Audible Library Extractor</strong> extension to your browser and open your Audible library.</li>
+            <li>Run the extension, then save the library as a <strong>CSV</strong> file. Its Goodreads-style CSV works too.</li>
+            <li>Pick that file below.</li>
+        </ol>
+        <p class="trove-import-map">Every book in the file counts as an audiobook you own. Finished books go to Done, started ones to In progress, and the rest to New.</p>
+    }
+
+    <label class="trove-file">
+        <span class="trove-field-label">Library file</span>
+        <InputFile id="import-file" accept=".csv,.txt,text/csv" OnChange="ReadAsync" disabled="@busy" />
+    </label>
+
+    @if (error is not null)
+    {
+        <div class="trove-banner is-error" role="alert"><span>@error</span></div>
+    }
+
+    @if (busy)
+    {
+        <p class="trove-empty" role="status">@(done is null && preview is null ? "Reading the file…" : "Importing…")</p>
+    }
+    else if (done is { } result)
+    {
+        <div class="trove-import-result" role="status">
+            <h3>Imported from @source</h3>
+            <p>@Summary(result)</p>
+            @if (result.Added > 0)
+            {
+                <p class="trove-import-note">Covers fill in over the next while, as Trove finds each book on Open Library.</p>
+            }
+            <div class="trove-setup-actions">
+                <a class="trove-button is-primary" href="library/books">See your books</a>
+                <a class="trove-button" href="goals">See your goal</a>
+            </div>
+        </div>
+    }
+    else if (preview is { } plan && file is not null)
+    {
+        <div class="trove-import-preview" role="status">
+            <h3>@fileName: @BookCount(file.Rows.Count)</h3>
+            <ul class="trove-import-counts">
+                <li><strong>@plan.Added</strong> new to Trove@(AddedTo(plan) is { Length: > 0 } where ? $": {where}" : "")</li>
+                <li><strong>@plan.Updated</strong> already here and gain something, such as a format, a rating or a finish day</li>
+                <li><strong>@plan.Unchanged</strong> already here with nothing to add</li>
+                @if (plan.Skipped + file.RowsWithoutTitle > 0)
+                {
+                    <li><strong>@(plan.Skipped + file.RowsWithoutTitle)</strong> rows left out because they have no title</li>
+                }
+            </ul>
+            <div class="trove-setup-actions">
+                <button type="button" class="trove-button is-primary trove-import-go" disabled="@(plan.Added + plan.Updated == 0)" @onclick="ImportAsync">
+                    @(plan.Added + plan.Updated == 0 ? "Nothing to import" : $"Import {BookCount(plan.Added + plan.Updated)}")
+                </button>
+                <button type="button" class="trove-button is-quiet" @onclick="Reset">Pick another file</button>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    // Goodreads exports carry every review in full; 30 MB is far more than a large library needs.
+    private const long MaxBytes = 30L * 1024 * 1024;
+
+    // The module's own limit (BookRules.MaxImportRows in CORA.Trove).
+    private const int MaxRows = 10_000;
+
+    private BookSource source = BookSource.Goodreads;
+    private BookExport? file;
+    private string fileName = "";
+    private ImportBooksResult? preview;
+    private ImportBooksResult? done;
+    private string? error;
+    private bool busy;
+
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(From, "audible", StringComparison.OrdinalIgnoreCase))
+        {
+            source = BookSource.Audible;
+        }
+    }
+
+    private void Choose(BookSource option)
+    {
+        if (option == source)
+        {
+            return;
+        }
+
+        source = option;
+        Reset();
+        Navigation.NavigateTo($"library/books/import?from={option.ToString().ToLowerInvariant()}", replace: true);
+    }
+
+    private void Reset()
+    {
+        file = null;
+        preview = null;
+        done = null;
+        error = null;
+    }
+
+    private async Task ReadAsync(InputFileChangeEventArgs e)
+    {
+        Reset();
+        busy = true;
+        try
+        {
+            var picked = e.File;
+            fileName = picked.Name;
+            if (picked.Size > MaxBytes)
+            {
+                error = "That file is over 30 MB, which is bigger than any library export Trove knows. Check it's the right file.";
+                return;
+            }
+
+            string text;
+            await using (var stream = picked.OpenReadStream(MaxBytes))
+            using (var reader = new StreamReader(stream))
+            {
+                text = await reader.ReadToEndAsync();
+            }
+
+            var read = BookExports.Read(text, source);
+            if (read.Rows.Count == 0)
+            {
+                error = "That file has no books in it.";
+                return;
+            }
+
+            if (read.Rows.Count > MaxRows)
+            {
+                error = $"That file has {read.Rows.Count:N0} books, and Trove takes up to {MaxRows:N0} at a time. Split the file and import each part.";
+                return;
+            }
+
+            file = read;
+            preview = await Library.ImportAsync(new ImportBooksRequest(source, read.Rows, DryRun: true));
+        }
+        catch (FormatException ex)
+        {
+            error = ex.Message;
+        }
+        catch (IOException ex)
+        {
+            error = $"That file couldn't be read. {ex.Message}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            error = $"CORA couldn't check the file. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            error = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (file is null)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            done = await Library.ImportAsync(new ImportBooksRequest(source, file.Rows));
+            preview = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            error = $"The import didn't finish. Nothing you see here was lost, and importing again picks up where it stopped. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            error = "The import may have finished, but CORA's answer couldn't be read. Open Books to check.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string BookCount(int count) => count == 1 ? "1 book" : $"{count:N0} books";
+
+    private static string AddedTo(ImportBooksResult result) =>
+        string.Join(", ", result.AddedTo.Where(c => c.Count > 0).Select(c => $"{c.Count:N0} to {c.State.Label()}"));
+
+    private static string Summary(ImportBooksResult result)
+    {
+        var parts = new List<string>();
+        if (result.Added > 0)
+        {
+            parts.Add($"Added {BookCount(result.Added)}{(AddedTo(result) is { Length: > 0 } where ? $" ({where})" : "")}");
+        }
+
+        if (result.Updated > 0)
+        {
+            parts.Add($"filled in {BookCount(result.Updated)} you already had");
+        }
+
+        if (parts.Count == 0)
+        {
+            return "Trove already had everything in that file.";
+        }
+
+        var text = string.Join(", and ", parts) + ".";
+        return char.ToUpperInvariant(text[0]) + text[1..];
+    }
+}

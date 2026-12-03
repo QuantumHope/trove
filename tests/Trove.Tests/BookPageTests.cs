@@ -1,0 +1,274 @@
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.DependencyInjection;
+using Trove.Core.Books;
+using Trove.UI.Pages;
+
+namespace Trove.Tests;
+
+/// <summary>Today is Dec 3, 2026 in the person's own zone, for the moves and the goal's pace.</summary>
+internal sealed class DecemberClock : TimeProvider
+{
+    public static readonly DateOnly Today = new(2026, 12, 3);
+
+    public override DateTimeOffset GetUtcNow() => new(2026, 12, 3, 17, 0, 0, TimeSpan.Zero);
+
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+}
+
+public sealed class BookBoardTests : BunitContext
+{
+    private readonly FakeBookLibrary library = new();
+
+    public BookBoardTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<TimeProvider>(new DecemberClock());
+        Services.AddSingleton<IBookLibrary>(library);
+    }
+
+    [Fact]
+    public void Each_book_shows_in_its_column_with_its_details()
+    {
+        var page = Render<Books>();
+
+        Assert.Contains("Dune", page.Find("[aria-label='In progress']").TextContent, StringComparison.Ordinal);
+        var hobbit = page.Find("[data-book=hobbit]");
+        Assert.Contains("★ 4.5 · Read Mar 4, 2026", hobbit.TextContent, StringComparison.Ordinal);
+        Assert.Contains("Audiobook", page.Find("[data-book=kings] .trove-book-formats").TextContent, StringComparison.Ordinal);
+        Assert.Equal("https://covers.openlibrary.org/b/id/11481354-M.jpg", page.Find("[data-book=dune] img").GetAttribute("src"));
+        Assert.Equal("H", page.Find("[data-book=hobbit] .trove-cover-initials").TextContent.Trim());
+    }
+
+    [Fact]
+    public void A_search_result_is_added_to_up_next_and_one_already_saved_says_where_it_is()
+    {
+        library.SearchAnswer = new BookSearchResponse("piranesi", [
+            new BookSearchResult("OL20044034W", "Piranesi", ["Susanna Clarke"], 2020, 10520443, 40, "9781635575637", 272, null),
+            new BookSearchResult("OL893415W", "Dune", ["Frank Herbert"], 1965, 11481354, 300, null, 600, "dune"),
+        ], null);
+        var page = Render<Books>();
+        page.Find(".trove-add-open").Click();
+
+        page.Find("#book-query").Input("piranesi");
+        page.Find("form[role=search]").Submit();
+
+        Assert.Equal("piranesi", library.Searches.Single());
+        Assert.Contains("In In progress", page.Find("[data-work=OL893415W]").TextContent, StringComparison.Ordinal);
+        page.Find("[data-work=OL20044034W] .trove-book-add").Click();
+
+        var added = library.Adds.Single();
+        Assert.Equal("OL20044034W", added.WorkKey);
+        Assert.Equal(BookState.ReadNext, added.State);
+        Assert.Contains("Added Piranesi to Up next", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Piranesi", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_book_open_library_lacks_can_be_typed_in()
+    {
+        library.SearchAnswer = new BookSearchResponse("my zine", [], null);
+        var page = Render<Books>();
+        page.Find(".trove-add-open").Click();
+        page.Find("#book-query").Input("my zine");
+        page.Find("form[role=search]").Submit();
+
+        Assert.Contains("Open Library has nothing", page.Find(".trove-book-none").TextContent, StringComparison.Ordinal);
+        page.Find(".trove-book-type").Click();
+        Assert.Equal("my zine", page.Find("#book-title").GetAttribute("value"));
+        page.Find("#book-author").Input("Ann Author, Bo Second ");
+        page.Find("#book-title").ParentElement!.ParentElement!.Submit();
+
+        var added = library.Adds.Single();
+        Assert.Equal("my zine", added.Title);
+        Assert.Equal(["Ann Author", "Bo Second"], added.Authors);
+        Assert.Null(added.WorkKey);
+    }
+
+    [Fact]
+    public void Finishing_a_book_asks_for_a_rating_then_records_today_and_undo_takes_it_back()
+    {
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-book-forward").Click();
+        Assert.Empty(library.Moves);
+        page.Find(".trove-dialog [role=slider]").KeyDown("End");
+        page.FindAll(".trove-dialog-actions button").Single(b => b.TextContent == "Save").Click();
+
+        Assert.Equal(("dune", new MoveBookRequest(BookState.Done, DecemberClock.Today)), library.Moves.Single());
+        Assert.Equal(("dune", (decimal?)5m), library.Ratings.Single());
+        Assert.Contains("Finished Dune, 5 stars", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Read Dec 3, 2026", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
+
+        page.Find(".trove-undo button").Click();
+
+        var dune = library.Books.Single(b => b.Id == "dune");
+        Assert.Equal(BookState.Reading, dune.State);
+        Assert.Empty(dune.Reads);
+        Assert.Null(dune.Rating);
+    }
+
+    [Fact]
+    public void Owning_another_format_keeps_one_card()
+    {
+        var page = Render<Books>();
+
+        page.Find("[data-book=kings] .trove-menu-button").Click();
+        page.Find("[data-book=kings] [data-format=Print]").Click();
+
+        Assert.Equal([BookFormat.Print, BookFormat.Audiobook], library.Books.Single(b => b.Id == "kings").Owned);
+        Assert.Single(page.FindAll("[data-book=kings]"));
+        page.Find("[data-book=kings] .trove-menu-button").Click();
+        Assert.Equal("true", page.Find("[data-book=kings] [data-format=Print]").GetAttribute("aria-checked"));
+    }
+
+    [Fact]
+    public void Undoing_a_remove_brings_back_the_column_rating_formats_and_every_read()
+    {
+        library.Books.Add(FakeBookLibrary.Make("twice", "Read Twice", ["Author"], BookState.Done, workKey: "OL1W",
+            owned: [BookFormat.Ebook], reads: [new DateOnly(2026, 5, 1), new DateOnly(2024, 2, 2)], rating: 3.75m));
+        var page = Render<Books>();
+
+        page.Find("[data-book=twice] .trove-menu-button").Click();
+        page.Find("[data-book=twice] .trove-book-remove").Click();
+        Assert.DoesNotContain(library.Books, b => b.Title == "Read Twice");
+        page.Find(".trove-undo button").Click();
+
+        var back = library.Books.Single(b => b.Title == "Read Twice");
+        Assert.Equal(BookState.Done, back.State);
+        Assert.Equal([new DateOnly(2026, 5, 1), new DateOnly(2024, 2, 2)], back.Reads);
+        Assert.Equal(3.75m, back.Rating);
+        Assert.Equal([BookFormat.Ebook], back.Owned);
+        Assert.Single(page.FindAll("[data-book=" + back.Id + "]"));
+    }
+
+    [Fact]
+    public void The_cover_lookup_says_how_many_are_left_and_why_it_is_stuck()
+    {
+        library.Lookup = new BookLookupStatus(214, "Open Library is asking Trove to slow down.", DateTimeOffset.UtcNow);
+        var page = Render<Books>();
+
+        var banner = page.Find(".trove-book-lookup").TextContent;
+        Assert.Contains("214 books still need a cover", banner, StringComparison.Ordinal);
+        Assert.Contains("slow down", banner, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_empty_library_offers_the_imports()
+    {
+        library.Books.Clear();
+        var page = Render<Books>();
+
+        Assert.Equal(["library/books/import?from=goodreads", "library/books/import?from=audible"],
+            page.FindAll(".trove-book-start a").Select(a => a.GetAttribute("href")));
+    }
+}
+
+public sealed class ImportBooksTests : BunitContext
+{
+    private readonly FakeBookLibrary library = new();
+
+    public ImportBooksTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<IBookLibrary>(library);
+    }
+
+    private const string Export =
+        "Book Id,Title,Author,Additional Authors,ISBN,ISBN13,My Rating,Binding,Date Read,Date Added,Exclusive Shelf,Read Count,Owned Copies\n"
+        + "1,Dune,Frank Herbert,,,,5,Paperback,2026/03/04,2025/01/01,read,1,0\n"
+        + "2,Piranesi,Susanna Clarke,,,,0,Hardcover,,2026/01/01,to-read,0,0\n"
+        + "3,,Nobody,,,,0,,,,to-read,0,0\n";
+
+    [Fact]
+    public void A_file_is_previewed_as_a_dry_run_then_imported()
+    {
+        library.ImportAnswer = new ImportBooksResult(false, 1, 1, 0, 0, [new ImportColumnCount(BookState.New, 1)]);
+        var page = Render<ImportBooks>();
+
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(Export, "goodreads_library_export.csv"));
+
+        var dryRun = library.Imports.Single();
+        Assert.True(dryRun.DryRun);
+        Assert.Equal(BookSource.Goodreads, dryRun.Source);
+        Assert.Equal(["Dune", "Piranesi"], dryRun.Rows.Select(r => r.Title));
+        var preview = page.Find(".trove-import-preview").TextContent;
+        Assert.Contains("goodreads_library_export.csv: 2 books", preview, StringComparison.Ordinal);
+        Assert.Contains("1 new to Trove: 1 to New", preview, StringComparison.Ordinal);
+        Assert.Contains("1 rows left out", preview, StringComparison.Ordinal);
+
+        page.Find(".trove-import-go").Click();
+
+        Assert.False(library.Imports[1].DryRun);
+        Assert.Contains("Added 1 book (1 to New), and filled in 1 book you already had.", page.Find(".trove-import-result").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_wrong_file_says_how_to_get_the_right_one_and_sends_nothing()
+    {
+        var page = Render<ImportBooks>();
+
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("Name,Email\nA,b\n", "contacts.csv"));
+
+        Assert.Contains("doesn't look like a Goodreads export", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(library.Imports);
+    }
+
+    [Fact]
+    public void Audible_is_chosen_from_the_address_and_marks_audiobooks()
+    {
+        var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        navigation.NavigateTo("library/books/import?from=audible");
+        var page = Render<ImportBooks>();
+
+        Assert.Equal("true", page.Find("[data-source=Audible]").GetAttribute("aria-checked"));
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(
+            "Title,Authors,ASIN,Progress\nProject Hail Mary,Andy Weir,B08G9PRS1K,Finished\n", "library.csv"));
+
+        var row = library.Imports.Single().Rows.Single();
+        Assert.Equal(BookSource.Audible, library.Imports.Single().Source);
+        Assert.Equal([BookFormat.Audiobook], row.Owned);
+    }
+}
+
+public sealed class GoalsPageTests : BunitContext
+{
+    private readonly FakeBookLibrary library = new();
+
+    public GoalsPageTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<TimeProvider>(new DecemberClock());
+        Services.AddSingleton<IBookLibrary>(library);
+    }
+
+    [Fact]
+    public void Setting_a_target_shows_progress_and_pace()
+    {
+        var page = Render<Goals>();
+
+        Assert.Contains("How many books in 2026?", page.Find(".trove-goal-form").TextContent, StringComparison.Ordinal);
+        page.Find("#goal-target").Input("12");
+        page.Find(".trove-goal-form").Submit();
+
+        Assert.Equal(12, library.Targets[2026]);
+        Assert.Contains("1 of 12 books", page.Find(".trove-goal-count").TextContent, StringComparison.Ordinal);
+        // Dec 3 is 337 days in: an even pace is 11 books, so one finished is 10 behind, with 11 to go in 5 weeks.
+        Assert.Equal("10 books behind. 11 books to go, about 2.2 a week.", page.Find(".trove-goal-line").TextContent);
+        Assert.Contains("The Hobbit", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Another_year_shows_its_own_books_and_says_how_it_ended()
+    {
+        library.Books.Add(FakeBookLibrary.Make("old", "Old Favourite", ["Someone"], BookState.Done, reads: [new DateOnly(2025, 6, 1)]));
+        library.Targets[2025] = 3;
+        var page = Render<Goals>();
+
+        page.Find(".trove-year-back").Click();
+
+        Assert.Equal("2025", page.Find(".trove-year-label").TextContent);
+        Assert.Contains("Old Favourite", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("The Hobbit", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
+        Assert.Equal("2 books short of the goal.", page.Find(".trove-goal-line").TextContent);
+    }
+}

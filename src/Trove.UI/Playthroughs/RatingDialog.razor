@@ -1,10 +1,10 @@
-@* Asked when a video moves to Done. "No rating" still marks it done, just unrated. *@
+@* Asked when a video or a book moves to Done. "No rating" still marks it done, just unrated. *@
 
 <div class="trove-dialog-backdrop" @onclick="Cancel">
     <div class="trove-dialog trove-card" role="dialog" aria-modal="true" aria-labelledby="trove-rate-title" @onclick:stopPropagation="true" @onkeydown="OnKey">
         <div>
             <h2 id="trove-rate-title">Rate it</h2>
-            <p class="trove-dialog-video">@VideoTitle.Split(Video.Title).Game</p>
+            <p class="trove-dialog-video">@Subject</p>
         </div>
         <StarRatingInput @bind-Value="rating" Label="Your rating" />
         <div class="trove-dialog-actions">
@@ -18,14 +18,18 @@
 @code {
     private decimal? rating;
 
-    [Parameter, EditorRequired] public Playthrough Video { get; set; } = default!;
+    /// <summary>What is being rated, as the dialog names it: a game for a playthrough, a book's title.</summary>
+    [Parameter, EditorRequired] public string Subject { get; set; } = "";
+
+    /// <summary>The rating it already has, if any.</summary>
+    [Parameter] public decimal? Initial { get; set; }
 
     /// <summary>Marks it done, with the rating given (or none).</summary>
     [Parameter] public EventCallback<decimal?> OnDone { get; set; }
 
     [Parameter] public EventCallback OnCancel { get; set; }
 
-    protected override void OnInitialized() => rating = Video.Rating;
+    protected override void OnInitialized() => rating = Initial;
 
     private Task Cancel() => OnCancel.InvokeAsync();
 
