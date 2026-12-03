@@ -1,0 +1,226 @@
+@* Adding a game: search Wikidata by name and pick a match, or type the game in. Wikidata not answering, or not
+   knowing the game, opens the typed form with the name already in it. "I own a copy" goes with either way. *@
+@inject IBoardGameShelf Shelf
+@using System.Text.Json
+
+<section id="add-game" class="trove-add-panel trove-add-game" aria-labelledby="add-game-heading">
+    <div class="trove-add-head">
+        <h2 id="add-game-heading" class="trove-add-heading">@(typing ? "Type in a game" : "Add a board game")</h2>
+        <button type="button" class="trove-icon-button trove-add-close" aria-label="Close" title="Close" @onclick="OnClose"><span aria-hidden="true">✕</span></button>
+    </div>
+
+    @if (!typing)
+    {
+        <form class="trove-add-fields" @onsubmit="SearchAsync" @onsubmit:preventDefault role="search">
+            <label class="trove-field is-search">
+                <span class="trove-field-label">Name</span>
+                <input id="game-search" type="search" autocomplete="off" placeholder="Search Wikidata, such as Catan" @bind="query" @bind:event="oninput" maxlength="100" @ref="searchInput" />
+            </label>
+            <button type="submit" class="trove-button is-primary trove-game-search" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
+        </form>
+        <label class="trove-add-cora">
+            <input type="checkbox" @bind="owned" />
+            <span>I own a copy</span>
+        </label>
+
+        @if (error is not null)
+        {
+            <p class="trove-field-error" role="alert">@error</p>
+        }
+
+        @if (lookup is { } found)
+        {
+            @if (found.Matches.Count == 0)
+            {
+                <p class="trove-add-note" role="status">Wikidata has no board game called “@searchedFor”.</p>
+            }
+            else
+            {
+                <ul class="trove-match-list" aria-label="Games on Wikidata">
+                    @foreach (var match in found.Matches)
+                    {
+                        <li class="trove-match" data-match="@match.WikidataId">
+                            <GamePicture Url="@match.ImageUrl" Name="@match.Name" Class="is-small" />
+                            <div class="trove-match-body">
+                                <p class="trove-match-name">@match.Name</p>
+                                @if (GameFormat.Facts(match) is { Length: > 0 } facts)
+                                {
+                                    <p class="trove-game-facts">@facts</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(match.Description))
+                                {
+                                    <p class="trove-match-description">@match.Description</p>
+                                }
+                            </div>
+                            <div class="trove-match-actions">
+                                <button type="button" class="trove-button is-small trove-match-add" disabled="@(adding is not null)" aria-label="@($"Add {match.Name}")"
+                                        @onclick="() => PickAsync(match)">@(adding == match.WikidataId ? "Adding…" : "Add")</button>
+                                <a class="trove-match-source" href="@match.WikidataUrl" target="_blank" rel="noopener noreferrer" aria-label="@($"{match.Name} on Wikidata")">Wikidata ↗</a>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+
+        <p class="trove-add-note">
+            @(lookup is null ? "Not on Wikidata?" : "Not the one?")
+            <button type="button" class="trove-link-button trove-type-in" @onclick="TypeIn">Type it in</button>
+        </p>
+    }
+    else
+    {
+        <form class="trove-game-form" @onsubmit="AddTypedAsync" @onsubmit:preventDefault>
+            @if (lookupError is not null)
+            {
+                <p class="trove-add-note" role="status">@lookupError</p>
+            }
+            <GameDetailsFields Form="form" IdPrefix="add-game" @ref="fields" />
+            <label class="trove-add-cora">
+                <input type="checkbox" @bind="form.Owned" />
+                <span>I own a copy</span>
+            </label>
+            @if (error is not null)
+            {
+                <p class="trove-field-error" role="alert">@error</p>
+            }
+            <div class="trove-form-actions">
+                <button type="button" class="trove-button is-quiet trove-back-to-search" @onclick="BackToSearch">Search Wikidata instead</button>
+                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@(adding is not null)">@(adding is not null ? "Adding…" : "Add to Up next")</button>
+            </div>
+        </form>
+    }
+</section>
+
+@code {
+    private string query = "";
+    private string searchedFor = "";
+    private bool owned;
+    private bool searching;
+    private bool typing;
+    private bool focusSearch = true;
+    private bool focusName;
+    private string? adding;
+    private string? error;
+    private string? lookupError;
+    private BoardGameLookup? lookup;
+    private GameDetailsForm form = new();
+    private ElementReference searchInput;
+    private GameDetailsFields? fields;
+
+    /// <summary>Adds the game; null when it was added, or why it wasn't, for the form to show.</summary>
+    [Parameter, EditorRequired] public Func<AddBoardGameRequest, Task<string?>> Add { get; set; } = default!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task SearchAsync()
+    {
+        var text = query.Trim();
+        error = null;
+        if (text.Length < 2)
+        {
+            error = "Type at least 2 letters of the name.";
+            return;
+        }
+
+        searching = true;
+        try
+        {
+            var found = await Shelf.LookUpAsync(text);
+            searchedFor = text;
+            if (found.Error is { } why)
+            {
+                // Wikidata couldn't be asked: go straight to typing it in, with the name kept.
+                lookup = null;
+                TypeIn();
+                lookupError = why;
+            }
+            else
+            {
+                lookup = found;
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            lookup = null;
+            TypeIn();
+            lookupError = $"The search didn't run. {ex.Message} Type the game in instead.";
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    private async Task PickAsync(BoardGameMatch match)
+    {
+        adding = match.WikidataId;
+        error = null;
+        try
+        {
+            error = await Add(new AddBoardGameRequest(
+                match.Name, match.Year, match.MinPlayers, match.MaxPlayers, match.PlayMinutes, match.Designers, match.ImageUrl,
+                owned, match.WikidataId));
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private async Task AddTypedAsync()
+    {
+        adding = "typed";
+        error = null;
+        try
+        {
+            error = await Add(form.ToAdd());
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private void TypeIn()
+    {
+        form = new GameDetailsForm { Name = string.IsNullOrWhiteSpace(form.Name) ? query.Trim() : form.Name, Owned = owned };
+        typing = true;
+        focusName = true;
+        error = null;
+        lookupError = null;
+    }
+
+    private void BackToSearch()
+    {
+        typing = false;
+        focusSearch = true;
+        error = null;
+        lookupError = null;
+        owned = form.Owned;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (focusSearch && !typing)
+            {
+                focusSearch = false;
+                await searchInput.FocusAsync();
+            }
+            else if (focusName && typing && fields is not null)
+            {
+                focusName = false;
+                await fields.NameInput.FocusAsync();
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException)
+        {
+        }
+    }
+}

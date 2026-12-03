@@ -21,6 +21,13 @@ keeps the videos each channel's rule allows (full games only, not "Part 3" uploa
 Ignored. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
 the date. Each CORA account has its own board.
 
+**Board games** (Library → Board games, `/trove/library/board-games`): search Wikidata by name and pick the game, or
+type it in, with a picture link if you like. Each game has the same five columns, an owned mark, a rating, and the plays
+you log (day, who played, a note); logging a play starts a game that hadn't been. Each game has its own page listing its
+plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
+
+![Board games](docs/screenshots/board-games.png)
+
 ## Desktop window
 
 `src/Trove.Desktop` is a desktop window for Trove, like the other HopeLab apps: it opens your CORA's `/trove/` in a

@@ -1,0 +1,78 @@
+@* One game as a row: its picture, name (opens the game's page), the facts that are known, and a line on plays. The
+   row's own button logs a play, the thing done most; everything else is in the ⋯ menu: the next step, the other
+   columns, rating, owned or not, Wikidata, Skip and Remove. *@
+
+<article class="trove-row-item has-thumb trove-game" data-game="@Game.Id">
+    <a class="trove-game-thumb" href="@Page" tabindex="-1" aria-hidden="true"><GamePicture Url="@Game.ImageUrl" Name="@Game.Name" /></a>
+    <div class="trove-row-body">
+        <a class="trove-game-name" href="@Page">@Game.Name</a>
+        @if (GameFormat.Facts(Game) is { Length: > 0 } facts)
+        {
+            <p class="trove-game-facts">@facts</p>
+        }
+        <p class="trove-game-plays">
+            <span>@PlaysLine</span>
+            @if (Game.Owned)
+            {
+                <span class="trove-game-owned">Owned</span>
+            }
+        </p>
+        @if (Game.Rating is { } rating)
+        {
+            <StarRatingInput Value="rating" ReadOnly="true" Label="@($"Rated {VideoFormat.Stars(rating)} of 5")" />
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (Game.State != GameState.Skipped)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-game-log" @onclick="() => OnLogPlay.InvokeAsync(Game)"
+                    aria-label="@($"Log a play of {Game.Name}")">Log play</button>
+        }
+        <RowMenu Label="@($"More for {Game.Name}")">
+            @if (Game.State.Forward() is { } forward)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-game-forward" @onclick="() => OnMove.InvokeAsync((Game, forward.To))">@forward.Label</button>
+            }
+            @foreach (var state in OtherMoves)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Game, state))">@($"Move to {state.Label()}")</button>
+            }
+            <hr class="trove-menu-divider" />
+            <button type="button" role="menuitem" class="trove-menu-item trove-game-rate" @onclick="() => OnRate.InvokeAsync(Game)">@(Game.Rating is null ? "Rate…" : "Change rating…")</button>
+            <button type="button" role="menuitem" class="trove-menu-item trove-game-own" @onclick="() => OnToggleOwned.InvokeAsync(Game)">@(Game.Owned ? "Mark not owned" : "Mark owned")</button>
+            <a role="menuitem" class="trove-menu-item" href="@Page">Plays and details</a>
+            @if (Game.WikidataUrl is { } wikidata)
+            {
+                <a role="menuitem" class="trove-menu-item trove-external" href="@wikidata" target="_blank" rel="noopener noreferrer">Open on Wikidata ↗</a>
+            }
+            <hr class="trove-menu-divider" />
+            @if (Game.State != GameState.Skipped)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-game-skip" @onclick="() => OnMove.InvokeAsync((Game, GameState.Skipped))">Skip</button>
+            }
+            <button type="button" role="menuitem" class="trove-menu-item is-danger trove-game-remove" @onclick="() => OnRemove.InvokeAsync(Game)">Remove</button>
+        </RowMenu>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public BoardGame Game { get; set; } = default!;
+
+    [Parameter] public EventCallback<(BoardGame Game, GameState State)> OnMove { get; set; }
+
+    [Parameter] public EventCallback<BoardGame> OnLogPlay { get; set; }
+
+    [Parameter] public EventCallback<BoardGame> OnRate { get; set; }
+
+    [Parameter] public EventCallback<BoardGame> OnToggleOwned { get; set; }
+
+    [Parameter] public EventCallback<BoardGame> OnRemove { get; set; }
+
+    private string Page => "library/board-games/" + Uri.EscapeDataString(Game.Id);
+
+    private IEnumerable<GameState> OtherMoves => GameStates.Columns.Where(s => s != Game.State && s != Game.State.Forward()?.To);
+
+    private string PlaysLine => Game.Plays.Count == 0
+        ? GameFormat.Plays(0)
+        : $"{GameFormat.Plays(Game.Plays.Count)} · last {GameFormat.Day(Game.Plays[0].PlayedOn)}";
+}

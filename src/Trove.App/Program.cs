@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Trove.App;
 using Trove.Core.Articles;
+using Trove.Core.BoardGames;
 using Trove.Core.Playthroughs;
 using Trove.Core.Viewing;
 using Trove.UI;
 using Trove.UI.Articles;
+using Trove.UI.BoardGames;
 using Trove.UI.Connection;
 using Trove.UI.Desktop;
 using Trove.UI.Playthroughs;
@@ -32,6 +34,7 @@ builder.Services.AddScoped(sp => new HttpClient(new CoraApiHandler(sp.GetRequire
 builder.Services.AddScoped<DesktopShell>();
 builder.Services.AddScoped<IPlaythroughLibrary, HttpPlaythroughLibrary>();
 builder.Services.AddScoped<IArticleLibrary, HttpArticleLibrary>();
+builder.Services.AddScoped<IBoardGameShelf, HttpBoardGameShelf>();
 builder.Services.AddScoped<ITroveSetup, HttpTroveSetup>();
 // CORA's own /web/frame-check (not the module's), root-relative on the same address.
 builder.Services.AddScoped<IFrameChecker, HttpFrameChecker>();

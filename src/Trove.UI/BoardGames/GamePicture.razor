@@ -1,0 +1,32 @@
+@* A game's box picture, or its first letter on a tile when there's none or the picture won't load. *@
+
+<span class="trove-game-picture @Class" aria-hidden="true">
+    @if (!string.IsNullOrEmpty(Url) && !failed)
+    {
+        <img src="@Url" alt="" loading="lazy" referrerpolicy="no-referrer" @onerror="() => failed = true" />
+    }
+    else
+    {
+        <span class="trove-game-initial">@GameFormat.Initial(Name)</span>
+    }
+</span>
+
+@code {
+    private bool failed;
+    private string? shownUrl;
+
+    [Parameter] public string? Url { get; set; }
+
+    [Parameter] public string Name { get; set; } = "";
+
+    [Parameter] public string? Class { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Url != shownUrl)
+        {
+            shownUrl = Url;
+            failed = false;
+        }
+    }
+}

@@ -1,0 +1,33 @@
+@* Rates a game, asked when it moves to Done and from the ⋯ menu. "No rating" clears it (or, on the way to Done,
+   marks it done unrated). *@
+
+<div class="trove-dialog-backdrop" @onclick="Cancel">
+    <div class="trove-dialog trove-card" role="dialog" aria-modal="true" aria-labelledby="trove-game-rate-title" @onclick:stopPropagation="true" @onkeydown="OnKey">
+        <div>
+            <h2 id="trove-game-rate-title">Rate it</h2>
+            <p class="trove-dialog-video">@Game.Name</p>
+        </div>
+        <StarRatingInput @bind-Value="rating" Label="Your rating" />
+        <div class="trove-dialog-actions">
+            <button type="button" class="trove-button is-quiet" @onclick="Cancel">Cancel</button>
+            <button type="button" class="trove-button trove-rate-none" @onclick="() => OnDone.InvokeAsync(null)">No rating</button>
+            <button type="button" class="trove-button is-primary trove-rate-save" disabled="@(rating is null)" @onclick="() => OnDone.InvokeAsync(rating)">Save</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private decimal? rating;
+
+    [Parameter, EditorRequired] public BoardGame Game { get; set; } = default!;
+
+    [Parameter] public EventCallback<decimal?> OnDone { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized() => rating = Game.Rating;
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? Cancel() : Task.CompletedTask;
+}

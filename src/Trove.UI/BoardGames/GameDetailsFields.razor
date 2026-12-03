@@ -1,0 +1,41 @@
+@* The fields of a game typed in or edited. Only the name is needed; the module checks the rest and says what's wrong. *@
+
+<div class="trove-game-fields">
+    <label class="trove-field is-game-name">
+        <span class="trove-field-label">Name</span>
+        <input id="@($"{IdPrefix}-name")" type="text" autocomplete="off" @bind="Form.Name" @bind:event="oninput" maxlength="200" required @ref="NameInput" />
+    </label>
+    <label class="trove-field is-number">
+        <span class="trove-field-label">Year</span>
+        <input id="@($"{IdPrefix}-year")" type="number" inputmode="numeric" min="-5000" max="2100" @bind="Form.Year" />
+    </label>
+    <fieldset class="trove-field is-players">
+        <legend class="trove-field-label">Players</legend>
+        <span class="trove-range">
+            <input id="@($"{IdPrefix}-min")" type="number" inputmode="numeric" min="1" max="100" aria-label="Fewest players" placeholder="From" @bind="Form.MinPlayers" />
+            <span aria-hidden="true">–</span>
+            <input id="@($"{IdPrefix}-max")" type="number" inputmode="numeric" min="1" max="100" aria-label="Most players" placeholder="To" @bind="Form.MaxPlayers" />
+        </span>
+    </fieldset>
+    <label class="trove-field is-number">
+        <span class="trove-field-label">Minutes</span>
+        <input id="@($"{IdPrefix}-minutes")" type="number" inputmode="numeric" min="1" max="10000" @bind="Form.PlayMinutes" />
+    </label>
+    <label class="trove-field is-designers">
+        <span class="trove-field-label">Designers <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-designers")" type="text" autocomplete="off" @bind="Form.Designers" @bind:event="oninput" maxlength="300" />
+    </label>
+    <label class="trove-field is-picture">
+        <span class="trove-field-label">Picture link <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-picture")" type="url" inputmode="url" autocomplete="off" placeholder="https://…" @bind="Form.ImageUrl" @bind:event="oninput" maxlength="2048" />
+    </label>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GameDetailsForm Form { get; set; } = default!;
+
+    /// <summary>Keeps the inputs' ids apart when two forms could be on one page.</summary>
+    [Parameter] public string IdPrefix { get; set; } = "game";
+
+    public ElementReference NameInput { get; private set; }
+}

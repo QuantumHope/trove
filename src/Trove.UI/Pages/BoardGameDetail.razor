@@ -1,0 +1,290 @@
+@page "/library/board-games/{Id}"
+@inject IBoardGameShelf Shelf
+@inject TimeProvider Time
+@using System.Text.Json
+
+<PageTitle>@(game?.Name ?? "Board game") · Trove</PageTitle>
+
+<a class="trove-back" href="library/board-games">← Board games</a>
+
+@if (game is null)
+{
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>@loadError</span>
+            @if (!missing)
+            {
+                <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<article class="trove-game-detail" data-game="@game.Id">
+    <GamePicture Url="@game.ImageUrl" Name="@game.Name" Class="is-large" />
+    <div class="trove-game-detail-body">
+        <h1>@game.Name</h1>
+        @if (GameFormat.Facts(game, withDesigners: true) is { Length: > 0 } facts)
+        {
+            <p class="trove-game-facts">@facts</p>
+        }
+        <p class="trove-game-state">
+            <span class="trove-tag">@game.State.Label()</span>
+            @if (game.Owned)
+            {
+                <span class="trove-game-owned">Owned</span>
+            }
+            @if (game.WikidataUrl is { } wikidata)
+            {
+                <a class="trove-match-source" href="@wikidata" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
+            }
+        </p>
+        <StarRatingInput Value="game.Rating" ValueChanged="RateAsync" Label="Your rating" />
+        <div class="trove-game-detail-actions">
+            <button type="button" class="trove-button is-primary trove-game-log" @onclick="() => logging = true">Log a play</button>
+            <button type="button" class="trove-button trove-game-edit" aria-expanded="@(editing is not null ? "true" : "false")" @onclick="ToggleEdit">Edit details</button>
+        </div>
+    </div>
+</article>
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (editing is not null)
+{
+    <form class="trove-add-panel trove-game-form" @onsubmit="SaveDetailsAsync" @onsubmit:preventDefault aria-labelledby="edit-game-heading">
+        <div class="trove-add-head">
+            <h2 id="edit-game-heading" class="trove-add-heading">Edit details</h2>
+        </div>
+        <GameDetailsFields Form="editing" IdPrefix="edit-game" />
+        <label class="trove-add-cora">
+            <input type="checkbox" @bind="editing.Owned" />
+            <span>I own a copy</span>
+        </label>
+        @if (editError is not null)
+        {
+            <p class="trove-field-error" role="alert">@editError</p>
+        }
+        <div class="trove-form-actions">
+            <button type="button" class="trove-button is-quiet" @onclick="() => editing = null">Cancel</button>
+            <button type="submit" class="trove-button is-primary trove-edit-save" disabled="@savingDetails">@(savingDetails ? "Saving…" : "Save")</button>
+        </div>
+    </form>
+}
+
+<section class="trove-plays" aria-labelledby="plays-heading">
+    <h2 id="plays-heading" class="trove-column-head">Plays <span class="trove-count-pill">@game.Plays.Count</span></h2>
+    @if (game.Plays.Count == 0)
+    {
+        <p class="trove-empty">No plays logged yet. Log one after your next game.</p>
+    }
+    else
+    {
+        <ol class="trove-play-list">
+            @foreach (var play in game.Plays)
+            {
+                <li class="trove-play" data-play="@play.Id">
+                    <div class="trove-play-body">
+                        <p class="trove-play-day">@GameFormat.Day(play.PlayedOn)</p>
+                        @if (play.Players is { } players)
+                        {
+                            <p class="trove-play-players">@players</p>
+                        }
+                        @if (play.Note is { } note)
+                        {
+                            <p class="trove-play-note">@note</p>
+                        }
+                    </div>
+                    <button type="button" class="trove-icon-button trove-row-skip trove-play-remove" aria-label="@($"Remove the play on {GameFormat.Day(play.PlayedOn)}")"
+                            title="Remove this play" @onclick="() => RemovePlayAsync(play)"><span aria-hidden="true">✕</span></button>
+                </li>
+            }
+        </ol>
+    }
+</section>
+
+@if (logging)
+{
+    <LogPlayDialog Game="game" Today="Today" Error="@playError" Saving="savingPlay" OnSave="LogPlayAsync" OnCancel="() => { logging = false; playError = null; }" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    private BoardGame? game;
+    private string? loadError;
+    private bool missing;
+    private string? message;
+    private Notice? notice;
+    private bool logging;
+    private bool savingPlay;
+    private string? playError;
+    private GameDetailsForm? editing;
+    private string? editError;
+    private bool savingDetails;
+
+    [Parameter] public string Id { get; set; } = "";
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        missing = false;
+        try
+        {
+            game = await Shelf.GetAsync(Id);
+        }
+        catch (KeyNotFoundException)
+        {
+            missing = true;
+            loadError = "That game isn't on the shelf any more.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = $"The game didn't load. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private async Task RateAsync(decimal? stars)
+    {
+        var before = game!;
+        if (await SaveAsync(async () => game = await Shelf.RateAsync(before.Id, new RateBoardGameRequest(stars))))
+        {
+            notice = new Notice(stars is { } s ? $"Rated {VideoFormat.Stars(s)} of 5" : "Cleared the rating",
+                Undo: () => SaveAsync(async () => game = await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating))));
+        }
+    }
+
+    private void ToggleEdit()
+    {
+        editing = editing is null ? GameDetailsForm.From(game!) : null;
+        editError = null;
+    }
+
+    private async Task SaveDetailsAsync()
+    {
+        savingDetails = true;
+        editError = null;
+        var before = game!;
+        try
+        {
+            game = await Shelf.UpdateAsync(before.Id, editing!.ToUpdate());
+            editing = null;
+            notice = new Notice("Saved the details",
+                Undo: () => SaveAsync(async () => game = await Shelf.UpdateAsync(before.Id, GameDetailsForm.From(before).ToUpdate())));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
+        {
+            editError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            editError = UnreadableAnswer;
+        }
+        finally
+        {
+            savingDetails = false;
+        }
+    }
+
+    private async Task LogPlayAsync(LogPlayRequest request)
+    {
+        var before = game!;
+        savingPlay = true;
+        playError = null;
+        try
+        {
+            game = await Shelf.LogPlayAsync(before.Id, request);
+            logging = false;
+            var play = game.Plays.FirstOrDefault(p => before.Plays.All(b => b.Id != p.Id));
+            var moved = game.State != before.State ? $" It's in {game.State.Label()} now." : "";
+            notice = new Notice($"Logged a play.{moved}", Undo: play is null ? null : () => SaveAsync(async () =>
+            {
+                var back = await Shelf.RemovePlayAsync(before.Id, play.Id);
+                if (back.State != before.State)
+                {
+                    back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                }
+
+                game = back;
+            }));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
+        {
+            playError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            playError = UnreadableAnswer;
+        }
+        finally
+        {
+            savingPlay = false;
+        }
+    }
+
+    private async Task RemovePlayAsync(Play play)
+    {
+        var id = game!.Id;
+        if (await SaveAsync(async () => game = await Shelf.RemovePlayAsync(id, play.Id)))
+        {
+            notice = new Notice($"Removed the play on {GameFormat.Day(play.PlayedOn)}",
+                Undo: () => SaveAsync(async () =>
+                {
+                    // Logging it again would start a game that hadn't been; put the state back as it is now.
+                    var state = game!.State;
+                    var back = await Shelf.LogPlayAsync(id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
+                    if (back.State != state)
+                    {
+                        back = await Shelf.MoveAsync(id, new MoveBoardGameRequest(state));
+                    }
+
+                    game = back;
+                }));
+        }
+    }
+
+    private async Task<bool> SaveAsync(Func<Task> change)
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = null;
+            message = $"That change didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = null;
+            message = UnreadableAnswer;
+        }
+
+        return false;
+    }
+}

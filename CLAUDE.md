@@ -65,7 +65,9 @@ These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab 
   module so you administer it from CORA and CORA can search its data but all front ends are in the client app").
 - Blazor PWA now, MAUI Blazor Hybrid later.
 - Trove is the source of truth; services are imports (Goodreads CSV, Audible CSV, Kindle page, ePub folder, Steam,
-  YouTube creators plus rules, CORA's reading list). Metadata from Open Library, TMDB, IGDB and the YouTube Data API.
+  YouTube creators plus rules, CORA's reading list). Metadata from Open Library, TMDB, IGDB, the YouTube Data API and, for board
+  games, Wikidata (Dec 3: the user turned BoardGameGeek down, "I'd love a different data source than bgg"; typing a game
+  in is the fallback).
 - Sign-in is CORA's; the module sees CORA's forwarded subject, so each account has its own board.
 - Status (New, Up next, In progress, Done, Skipped; the wire names stay WatchNext/ReadNext, Reading and Ignored) is separate from ownership (copies). A book counts once in any
   format.
