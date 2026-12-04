@@ -226,13 +226,12 @@
             var moved = game.State != before.State ? $" It's in {game.State.Label()} now." : "";
             notice = new Notice($"Logged a play.{moved}", Undo: play is null ? null : () => SaveAsync(async () =>
             {
-                var back = await Shelf.RemovePlayAsync(before.Id, play.Id);
-                if (back.State != before.State)
+                // Each step shows as it saves, so a move that fails still shows the play gone.
+                game = await Shelf.RemovePlayAsync(before.Id, play.Id);
+                if (game.State != before.State)
                 {
-                    back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                    game = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
                 }
-
-                game = back;
             }));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
@@ -259,13 +258,11 @@
                 {
                     // Logging it again would start a game that hadn't been; put the state back as it is now.
                     var state = game!.State;
-                    var back = await Shelf.LogPlayAsync(id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
-                    if (back.State != state)
+                    game = await Shelf.LogPlayAsync(id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
+                    if (game.State != state)
                     {
-                        back = await Shelf.MoveAsync(id, new MoveBoardGameRequest(state));
+                        game = await Shelf.MoveAsync(id, new MoveBoardGameRequest(state));
                     }
-
-                    game = back;
                 }));
         }
     }

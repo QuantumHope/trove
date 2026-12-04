@@ -156,6 +156,56 @@ public sealed class BoardGameBoardTests : BunitContext
     }
 
     [Fact]
+    public void A_move_that_saved_shows_even_when_the_rating_after_it_doesnt()
+    {
+        shelf.RateFailure = "CORA didn't answer.";
+        var page = Render<BoardGames>();
+        page.Find("[data-game=catan] .trove-menu-button").Click();
+
+        page.Find($"[data-game=catan] [data-move={GameState.Done}]").Click();
+        page.Find(".trove-dialog .trove-stars").KeyDown("End");
+        page.Find(".trove-rate-save").Click();
+
+        Assert.Contains("didn't save", page.Find(".trove-banner.is-error").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Catan", page.Find("[aria-label=Done]").TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("Catan", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Searching_for_another_game_types_in_that_name_not_the_one_from_before()
+    {
+        shelf.LookupError = "Wikidata didn't answer. Type the game in instead.";
+        var page = Render<BoardGames>();
+        page.Find(".trove-add-open").Click();
+        page.Find("#game-search").Input("Heat");
+        page.Find("form[role=search]").Submit();
+        Assert.Equal("Heat", page.Find("#add-game-name").GetAttribute("value"));
+
+        page.Find(".trove-back-to-search").Click();
+        page.Find("#game-search").Input("Brass");
+        page.Find("form[role=search]").Submit();
+
+        Assert.Equal("Brass", page.Find("#add-game-name").GetAttribute("value"));
+    }
+
+    [Fact]
+    public void Hidden_skipped_games_arent_counted_in_the_filter()
+    {
+        var page = Render<BoardGames>();
+        page.Find("[data-game=catan] .trove-menu-button").Click();
+        page.Find("[data-game=catan] .trove-game-skip").Click();
+
+        Assert.Equal("2", page.Find("[data-filter=All] .trove-count").TextContent.Trim());
+        Assert.Equal("0", page.Find("[data-filter=Owned] .trove-count").TextContent.Trim());
+
+        page.Find(".trove-show-ignored").Click();
+        Assert.Equal("3", page.Find("[data-filter=All] .trove-count").TextContent.Trim());
+
+        page.Find("[data-filter=Wishlist]").Click();
+        Assert.Contains("Skipped games aren't on your wishlist.", page.Find("[aria-label=Skipped]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_game_added_without_saying_you_own_it_goes_on_the_wishlist()
     {
         var page = Render<BoardGames>();
@@ -312,6 +362,7 @@ public sealed class BoardGameBoardTests : BunitContext
         public List<(string Id, UpdateBoardGameRequest Request)> Updates { get; } = [];
         public string? LookupError { get; set; }
         public string? AddFailure { get; set; }
+        public string? RateFailure { get; set; }
 
         public void Clear() => games.Clear();
 
@@ -371,6 +422,11 @@ public sealed class BoardGameBoardTests : BunitContext
         public Task<BoardGame> RateAsync(string id, RateBoardGameRequest request, CancellationToken cancellationToken = default)
         {
             Ratings.Add(request);
+            if (RateFailure is not null)
+            {
+                throw new HttpRequestException(RateFailure);
+            }
+
             return Task.FromResult(Replace(Find(id) with { Rating = request.Rating }));
         }
 

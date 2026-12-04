@@ -78,7 +78,7 @@ public sealed class HttpBoardGameShelf(HttpClient http) : IBoardGameShelf
     public async Task<BoardGame> RemovePlayAsync(string id, string playId, CancellationToken cancellationToken = default)
     {
         using var response = await http.DeleteAsync($"{Path(id)}/plays/{Uri.EscapeDataString(playId)}", cancellationToken);
-        await ThrowIfRefusedAsync(response, missing: "That play isn't logged any more.");
+        await ThrowIfRefusedAsync(response, missing: "That game or that play isn't on the shelf any more.");
         return await ReadGameAsync(response, cancellationToken);
     }
 

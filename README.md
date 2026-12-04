@@ -43,6 +43,8 @@ holds games you own but haven't played and your wishlist, marked apart, and the 
 Each game has its own page listing its plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
 
 ![Board games](docs/screenshots/board-games.png)
+![Adding a board game](docs/screenshots/board-games-add.png)
+![A board game's page](docs/screenshots/board-game.png)
 
 ## Desktop window
 

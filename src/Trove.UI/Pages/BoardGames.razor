@@ -32,7 +32,7 @@
             @foreach (var choice in Enum.GetValues<Ownership>())
             {
                 <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => ownership = choice">
-                    @choice <span class="trove-count">@Games.Count(g => Fits(g, choice))</span>
+                    @choice <span class="trove-count">@Games.Count(g => Fits(g, choice) && VisibleColumns.Contains(g.State))</span>
                 </button>
             }
         </div>
@@ -172,6 +172,7 @@
     {
         Ownership.Owned => "No games you own here.",
         Ownership.Wishlist when state is GameState.Backlog or GameState.UpNext => "Nothing on your wishlist here.",
+        Ownership.Wishlist when state is GameState.Skipped => "Skipped games aren't on your wishlist.",
         Ownership.Wishlist => "Wishlist games haven't been played yet, so none are here.",
         _ => state switch
         {
@@ -234,13 +235,13 @@
     {
         var saved = await SaveAsync(async () =>
         {
+            // Each step lands on the board as it saves, so a later step that fails leaves the board as CORA has it.
             var moved = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(state));
+            Put(moved);
             if (rate && newRating != moved.Rating)
             {
-                moved = await Shelf.RateAsync(before.Id, new RateBoardGameRequest(newRating));
+                Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(newRating)));
             }
-
-            Put(moved);
         });
         if (saved)
         {
@@ -249,12 +250,11 @@
                 Undo: () => SaveAsync(async () =>
                 {
                     var back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                    Put(back);
                     if (back.Rating != before.Rating)
                     {
-                        back = await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating));
+                        Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating)));
                     }
-
-                    Put(back);
                 }));
         }
     }
@@ -301,12 +301,11 @@
             notice = new Notice($"Logged a play of {before.Name}.{moved}", Undo: play is null ? null : () => SaveAsync(async () =>
             {
                 var back = await Shelf.RemovePlayAsync(before.Id, play.Id);
+                Put(back);
                 if (back.State != before.State)
                 {
-                    back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                    Put(await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State)));
                 }
-
-                Put(back);
             }));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
@@ -360,23 +359,25 @@
         SaveAsync(async () =>
         {
             var form = GameDetailsForm.From(game);
+            // Each step lands on the board as it saves, so a step that fails partway leaves the game shown as CORA has it.
             var back = (await Shelf.AddAsync(form.ToAdd() with { WikidataId = game.WikidataId })).Game;
+            Put(back);
             foreach (var play in game.Plays.Reverse())
             {
                 back = await Shelf.LogPlayAsync(back.Id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
+                Put(back);
             }
 
             if (back.State != game.State)
             {
                 back = await Shelf.MoveAsync(back.Id, new MoveBoardGameRequest(game.State));
+                Put(back);
             }
 
             if (back.Rating != game.Rating)
             {
-                back = await Shelf.RateAsync(back.Id, new RateBoardGameRequest(game.Rating));
+                Put(await Shelf.RateAsync(back.Id, new RateBoardGameRequest(game.Rating)));
             }
-
-            Put(back);
         });
 
     private void Put(BoardGame game)

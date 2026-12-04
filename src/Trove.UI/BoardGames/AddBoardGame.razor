@@ -117,6 +117,13 @@
             return;
         }
 
+        // A search for another game starts the typed form afresh, so typing it in after the search shows this name,
+        // not one left from before.
+        if (!string.Equals(text, form.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            form = new GameDetailsForm { Owned = owned };
+        }
+
         searching = true;
         try
         {
