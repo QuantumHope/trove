@@ -144,7 +144,22 @@
 
     private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
 
-    protected override Task OnParametersSetAsync() => LoadAsync();
+    protected override Task OnParametersSetAsync()
+    {
+        // The same page shown for another game starts afresh, so nothing of the last game shows or saves at the new address.
+        if (game is not null && game.Id != Id)
+        {
+            game = null;
+            editing = null;
+            editError = null;
+            logging = false;
+            playError = null;
+            notice = null;
+            message = null;
+        }
+
+        return LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
