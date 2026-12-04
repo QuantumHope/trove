@@ -17,8 +17,8 @@ admin for it when it starts, filled in with the site's own address. CORA's assis
 
 The layout, navigation and the 24 shared HopeLab themes, plus the first feature: **full playthroughs**
 (Library → Full playthroughs, `/trove/library/youtube`). CORA reads the YouTube channels on its Trove module's list,
-keeps the videos each channel's rule allows (full games only, not "Part 3" uploads, or any video of 20 minutes or more), and Trove shows them on a board: New, Watch next, In progress, Done and
-Ignored. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
+keeps the videos each channel's rule allows (full games only, not "Part 3" uploads, or any video of 20 minutes or more), and Trove shows them on a board: Backlog, Up next, In progress, Done and
+Skipped. Videos in progress or done take a 0.25 to 5 star rating; moving one to Done asks for the rating and records
 the date. Each CORA account has its own board.
 
 **Books** (Library → Books, `/trove/library/books`) sit on the same five columns. **+ Add** searches Open Library, or
@@ -30,11 +30,21 @@ Open Library**).
 
 **Imports** (Books → Import, `/trove/library/books/import`) read a Goodreads library export or an
 [Audible Library Extractor](https://github.com/joonaspaakko/audible-library-extractor) CSV in the browser, show what
-would change, then send it. Goodreads shelves map to-read → New, currently-reading → In progress and read → Done with
+would change, then send it. Goodreads shelves map to-read → Backlog, currently-reading → In progress and read → Done with
 its date and rating. Running an import again only fills gaps; it never undoes a change made in Trove.
 
 **Goals** (`/trove/goals`) holds one books goal a year that counts any format. A book finished twice in one year counts
 once. The page shows how far along the year is against the target and lists the books finished.
+
+**Board games** (Library → Board games, `/trove/library/board-games`): search Wikidata by name and pick the game, or
+type it in, with a picture link if you like, saying whether you own it or want it. Each game has the same five columns,
+a rating, and the plays you log (day, who played, a note); logging a play starts a game that hadn't been. The Backlog
+holds games you own but haven't played and your wishlist, marked apart, and the shelf can show all, owned or wishlist.
+Each game has its own page listing its plays. CORA's Trove module keeps the shelf and asks Wikidata; nothing needs a key.
+
+![Board games](docs/screenshots/board-games.png)
+![Adding a board game](docs/screenshots/board-games-add.png)
+![A board game's page](docs/screenshots/board-game.png)
 
 ## Desktop window
 

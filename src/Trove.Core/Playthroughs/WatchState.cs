@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Trove.Core.Playthroughs;
 
-/// <summary>Where you are with a playthrough video. New videos land in <see cref="New"/> until you sort them.</summary>
+/// <summary>Where you are with a playthrough video. New videos land in <see cref="New"/>, shown as Backlog, until you sort them.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<WatchState>))]
 public enum WatchState
 {
@@ -21,12 +21,12 @@ public static class WatchStates
     public static IReadOnlyList<WatchState> All { get; } = [.. Columns, WatchState.Ignored];
 
     /// <summary>
-    /// The words people see. Every kind in Trove uses the same five (New, Up next, In progress, Done, Skipped); the
+    /// The words people see. Every kind in Trove uses the same five (Backlog, Up next, In progress, Done, Skipped); the
     /// names on the wire stay as they were, so CORA's module and older apps keep working.
     /// </summary>
     public static string Label(this WatchState state) => state switch
     {
-        WatchState.New => "New",
+        WatchState.New => "Backlog",
         WatchState.WatchNext => "Up next",
         WatchState.InProgress => "In progress",
         WatchState.Done => "Done",

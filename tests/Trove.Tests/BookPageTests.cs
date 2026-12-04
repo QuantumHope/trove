@@ -315,13 +315,13 @@ public sealed class ImportBooksTests : BunitContext
         Assert.Equal(["Dune", "Piranesi"], dryRun.Rows.Select(r => r.Title));
         var preview = page.Find(".trove-import-preview").TextContent;
         Assert.Contains("goodreads_library_export.csv: 2 books", preview, StringComparison.Ordinal);
-        Assert.Contains("1 new to Trove: 1 to New", preview, StringComparison.Ordinal);
+        Assert.Contains("1 new to Trove: 1 to Backlog", preview, StringComparison.Ordinal);
         Assert.Contains("1 rows left out", preview, StringComparison.Ordinal);
 
         page.Find(".trove-import-go").Click();
 
         Assert.False(library.Imports[1].DryRun);
-        Assert.Contains("Added 1 book (1 to New), and filled in 1 book you already had.", page.Find(".trove-import-result").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Added 1 book (1 to Backlog), and filled in 1 book you already had.", page.Find(".trove-import-result").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]

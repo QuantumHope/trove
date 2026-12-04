@@ -49,7 +49,7 @@ public static class BookStates
     /// <summary>The same five words as every other kind.</summary>
     public static string Label(this BookState state) => state switch
     {
-        BookState.New => "New",
+        BookState.New => "Backlog",
         BookState.ReadNext => "Up next",
         BookState.Reading => "In progress",
         BookState.Done => "Done",

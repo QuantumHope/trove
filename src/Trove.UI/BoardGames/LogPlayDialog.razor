@@ -1,0 +1,88 @@
+@* Logs one play: the day (today unless changed), who played and a note, both optional. Escape or Cancel closes it
+   without logging. A day after today is refused here as well as in the module, so the form says so before it sends. *@
+
+<div class="trove-dialog-backdrop" @onclick="Cancel">
+    <form class="trove-dialog trove-card trove-play-dialog" role="dialog" aria-modal="true" aria-labelledby="trove-play-title"
+          @onclick:stopPropagation="true" @onkeydown="OnKey" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <div>
+            <h2 id="trove-play-title">Log a play</h2>
+            <p class="trove-dialog-video">@Game.Name</p>
+        </div>
+        <label class="trove-field">
+            <span class="trove-field-label">Played on</span>
+            <input id="play-day" type="date" @bind="playedOn" max="@Today.ToString("yyyy-MM-dd")" required @ref="dayInput" />
+        </label>
+        <label class="trove-field">
+            <span class="trove-field-label">Who played <span class="trove-field-optional">optional</span></span>
+            <input id="play-players" type="text" autocomplete="off" placeholder="Names, or how many" @bind="players" @bind:event="oninput" maxlength="200" />
+        </label>
+        <label class="trove-field">
+            <span class="trove-field-label">Note <span class="trove-field-optional">optional</span></span>
+            <textarea id="play-note" rows="3" placeholder="Who won, what you'd do differently" @bind="note" @bind:event="oninput" maxlength="1000"></textarea>
+        </label>
+        @if (Error is not null)
+        {
+            <p class="trove-field-error" role="alert">@Error</p>
+        }
+        else if (playedOn > Today)
+        {
+            <p class="trove-field-error" role="alert">That day hasn't happened yet.</p>
+        }
+        <div class="trove-dialog-actions">
+            <button type="button" class="trove-button is-quiet" @onclick="Cancel">Cancel</button>
+            <button type="submit" class="trove-button is-primary" disabled="@(Saving || playedOn > Today)">@(Saving ? "Logging…" : "Log play")</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    private DateOnly playedOn;
+    private string players = "";
+    private string note = "";
+    private ElementReference dayInput;
+    private bool focused;
+
+    [Parameter, EditorRequired] public BoardGame Game { get; set; } = default!;
+
+    /// <summary>The person's own date: the default day, and the latest they can pick.</summary>
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>Why the last try didn't save, shown in the form so what was typed stays.</summary>
+    [Parameter] public string? Error { get; set; }
+
+    [Parameter] public bool Saving { get; set; }
+
+    [Parameter] public EventCallback<LogPlayRequest> OnSave { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized() => playedOn = Today;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focused)
+        {
+            focused = true;
+            try
+            {
+                await dayInput.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            {
+            }
+        }
+    }
+
+    private Task SaveAsync() =>
+        playedOn > Today || Saving
+            ? Task.CompletedTask
+            : OnSave.InvokeAsync(new LogPlayRequest(
+                playedOn,
+                string.IsNullOrWhiteSpace(players) ? null : players.Trim(),
+                string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                Today));
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? Cancel() : Task.CompletedTask;
+}

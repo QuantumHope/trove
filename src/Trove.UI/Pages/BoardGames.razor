@@ -1,0 +1,455 @@
+@page "/library/board-games"
+@inject IBoardGameShelf Shelf
+@inject TimeProvider Time
+@using System.Text.Json
+
+<PageTitle>Board games · Trove</PageTitle>
+
+@if (Games is null)
+{
+    <h1>Board games</h1>
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>The shelf didn't load. @loadError</span>
+            <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<header class="trove-page-header">
+    <div class="trove-page-heading">
+        <h1>Board games</h1>
+        <p class="trove-lead trove-board-lead">The games you own and want to play, with every play you log.</p>
+    </div>
+    <div class="trove-toolbar">
+        <div class="trove-segmented trove-own-filter" role="group" aria-label="Show">
+            @foreach (var choice in Enum.GetValues<Ownership>())
+            {
+                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => Show(choice)">
+                    @choice <span class="trove-count">@Games.Count(g => Fits(g, choice) && VisibleColumns.Contains(g.State))</span>
+                </button>
+            }
+        </div>
+        <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showSkipped ? "true" : "false")" @onclick="() => showSkipped = !showSkipped">
+            @(showSkipped ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(GameState.Skipped)</span>
+        </button>
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-game" : null)"
+                @onclick="() => showAdd = !showAdd">+ Add</button>
+    </div>
+</header>
+
+@if (showAdd)
+{
+    <AddBoardGame @key="addKey" Add="AddAsync" OnClose="() => showAdd = false" />
+}
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+<div class="trove-tabs" role="tablist" aria-label="Columns">
+    @foreach (var state in GameStates.All)
+    {
+        <button type="button" role="tab" class="trove-tab @(state == tab ? "is-active" : "")" aria-selected="@(state == tab ? "true" : "false")" @onclick="() => tab = state">
+            @state.Label() <span class="trove-count">@Count(state)</span>
+        </button>
+    }
+</div>
+
+<section class="trove-video-board trove-game-board">
+    @foreach (var state in VisibleColumns)
+    {
+        <div class="trove-video-column @(state == tab ? "is-current" : "")" aria-label="@state.Label()">
+            <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
+            @foreach (var game in InColumn(state))
+            {
+                <BoardGameRow @key="game.Id" Game="game" OnMove="MoveAsync" OnLogPlay="g => logging = g" OnRate="g => rating = (g, null)"
+                              OnToggleOwned="ToggleOwnedAsync" OnRemove="RemoveAsync" />
+            }
+            @if (Count(state) == 0)
+            {
+                <p class="trove-empty">@Empty(state)</p>
+            }
+        </div>
+    }
+</section>
+
+@if (logging is { } toLog)
+{
+    <LogPlayDialog @key="toLog.Id" Game="toLog" Today="Today" Error="@playError" Saving="savingPlay" OnSave="LogPlayAsync" OnCancel="CloseLog" />
+}
+
+@if (rating is { } rate)
+{
+    <GameRatingDialog @key="rate.Game.Id" Game="rate.Game" OnDone="RateAsync" OnCancel="() => rating = null" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    private bool showSkipped;
+    private Ownership ownership;
+
+    /// <summary>The three ways the shelf can be narrowed: every game, the ones you own, or your wishlist.</summary>
+    private enum Ownership { All, Owned, Wishlist }
+    private bool showAdd;
+    private int addKey;
+    private Notice? notice;
+    private string? message;
+    private string? loadError;
+    private GameState tab = GameState.UpNext;
+    private BoardGame? logging;
+    private string? playError;
+    private bool savingPlay;
+    // The game being rated, and the column it's on its way to when the rating was asked by a move to Done.
+    private (BoardGame Game, GameState? MovingTo)? rating;
+
+    private List<BoardGame>? Games;
+
+    private IEnumerable<GameState> VisibleColumns =>
+        showSkipped || tab == GameState.Skipped ? GameStates.All : GameStates.Columns;
+
+    // The browser's own date, so a play logged late in the evening lands on the person's day.
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            var loaded = (await Shelf.GetShelfAsync()).Games;
+            // On a phone only one column shows: with nothing Up next, open on whichever column has games.
+            if (Games is null && !loaded.Any(g => g.State == tab))
+            {
+                tab = GameStates.Columns.FirstOrDefault(s => loaded.Any(g => g.State == s), tab);
+            }
+
+            Games = [.. loaded];
+            // An empty shelf opens with the add form, since adding is the only thing to do.
+            showAdd = showAdd || Games.Count == 0;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    // Narrowing the shelf can empty the one column a phone shows, so move to one the filter left games in.
+    private void Show(Ownership choice)
+    {
+        ownership = choice;
+        if (Count(tab) == 0)
+        {
+            tab = GameStates.Columns.FirstOrDefault(s => Count(s) > 0, tab);
+        }
+    }
+
+    private static bool Fits(BoardGame game, Ownership choice) => choice switch
+    {
+        Ownership.Owned => game.Owned,
+        Ownership.Wishlist => game.OnWishlist(),
+        _ => true,
+    };
+
+    private IEnumerable<BoardGame> Shown => Games!.Where(g => Fits(g, ownership));
+
+    private int Count(GameState state) => Shown.Count(g => g.State == state);
+
+    // Games in play show the most recently played first; Done the same. The rest by name, games you own ahead of your
+    // wishlist, so the two sit in groups.
+    private IEnumerable<BoardGame> InColumn(GameState state)
+    {
+        var games = Shown.Where(g => g.State == state);
+        return state is GameState.InProgress or GameState.Done
+            ? games.OrderByDescending(g => g.Plays.Count > 0 ? g.Plays[0].PlayedOn : DateOnly.MinValue).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            : games.OrderBy(g => g.OnWishlist()).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private string Empty(GameState state) => ownership switch
+    {
+        Ownership.Owned => "No games you own here.",
+        Ownership.Wishlist when state is GameState.Backlog or GameState.UpNext => "Nothing on your wishlist here.",
+        Ownership.Wishlist when state is GameState.Skipped => "Skipped games aren't on your wishlist.",
+        Ownership.Wishlist => "Wishlist games haven't been played yet, so none are here.",
+        _ => state switch
+        {
+            GameState.Backlog => "Press Add for a game you own or one you'd like.",
+            GameState.UpNext => "Move a game here when you want to play it soon.",
+            GameState.InProgress => "Log a play and the game moves here.",
+            GameState.Done => "Games you've finished with land here.",
+            _ => "Nothing skipped.",
+        },
+    };
+
+    private async Task<string?> AddAsync(AddBoardGameRequest request)
+    {
+        message = null;
+        try
+        {
+            var result = await Shelf.AddAsync(request);
+            Put(result.Game);
+            tab = result.Game.State;
+            showAdd = false;
+            addKey++;
+            notice = result.AlreadyAdded
+                ? new Notice($"{result.Game.Name} was already on the shelf. It's in {result.Game.State.Label()}.")
+                : new Notice(result.Game.Owned ? $"Added {result.Game.Name} to the Backlog as owned" : $"Added {result.Game.Name} to your wishlist", Undo: () => SaveAsync(async () =>
+                {
+                    await Shelf.RemoveAsync(result.Game.Id);
+                    Games!.RemoveAll(g => g.Id == result.Game.Id);
+                }));
+            // The add form calls this as a plain delegate, so the page doesn't re-render by itself.
+            StateHasChanged();
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return $"That game didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            return $"That game may have saved. {UnreadableAnswer}";
+        }
+    }
+
+    private async Task MoveAsync((BoardGame Game, GameState State) move)
+    {
+        if (move.State == GameState.Done && move.Game.State != GameState.Done)
+        {
+            // Finishing with a game asks for a rating, as finishing a video does.
+            rating = (move.Game, GameState.Done);
+            return;
+        }
+
+        await MoveToAsync(move.Game, move.State);
+    }
+
+    private async Task MoveToAsync(BoardGame before, GameState state, decimal? newRating = null, bool rate = false)
+    {
+        BoardGame? moved = null;
+        if (!await SaveAsync(async () => Put(moved = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(state)))))
+        {
+            return;
+        }
+
+        // The move has saved, so it keeps its Undo even when the rating after it doesn't save.
+        if (rate && newRating != moved!.Rating)
+        {
+            await SaveAsync(async () => Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(newRating))),
+                failed: $"Moved {before.Name} to {state.Label()}, but the rating didn't save.");
+        }
+
+        notice = new Notice(
+            state == GameState.Skipped ? $"Skipped {before.Name}" : $"Moved {before.Name} to {state.Label()}",
+            Undo: () => SaveAsync(async () =>
+            {
+                var back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                Put(back);
+                if (back.Rating != before.Rating)
+                {
+                    Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating)));
+                }
+            }));
+    }
+
+    private async Task RateAsync(decimal? stars)
+    {
+        if (rating is not { } asked)
+        {
+            return;
+        }
+
+        rating = null;
+        if (asked.MovingTo is { } to)
+        {
+            await MoveToAsync(asked.Game, to, stars, rate: true);
+            return;
+        }
+
+        var before = asked.Game;
+        if (await SaveAsync(async () => Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(stars)))))
+        {
+            notice = new Notice(
+                stars is { } s ? $"Rated {before.Name} {VideoFormat.Stars(s)} of 5" : $"Cleared the rating on {before.Name}",
+                Undo: () => SaveAsync(async () => Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating)))));
+        }
+    }
+
+    private async Task LogPlayAsync(LogPlayRequest request)
+    {
+        if (logging is not { } before)
+        {
+            return;
+        }
+
+        savingPlay = true;
+        playError = null;
+        try
+        {
+            var after = await Shelf.LogPlayAsync(before.Id, request);
+            Put(after);
+            logging = null;
+            var play = after.Plays.FirstOrDefault(p => before.Plays.All(b => b.Id != p.Id));
+            var moved = after.State != before.State ? $" It's in {after.State.Label()} now." : "";
+            notice = new Notice($"Logged a play of {before.Name}.{moved}", Undo: play is null ? null : () => SaveAsync(async () =>
+            {
+                var back = await Shelf.RemovePlayAsync(before.Id, play.Id);
+                Put(back);
+                if (back.State != before.State)
+                {
+                    Put(await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State)));
+                }
+            }));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
+        {
+            playError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            playError = UnreadableAnswer;
+        }
+        finally
+        {
+            savingPlay = false;
+        }
+    }
+
+    private void CloseLog()
+    {
+        logging = null;
+        playError = null;
+    }
+
+    private async Task ToggleOwnedAsync(BoardGame game)
+    {
+        var owned = !game.Owned;
+        if (await SaveAsync(() => SetOwnedAsync(game.Id, owned)))
+        {
+            notice = new Notice(owned
+                    ? game.OnWishlist() ? $"Marked {game.Name} owned. It's off your wishlist." : $"Marked {game.Name} owned"
+                    : $"Marked {game.Name} not owned",
+                Undo: () => SaveAsync(() => SetOwnedAsync(game.Id, game.Owned)));
+        }
+    }
+
+    // An update replaces every detail, so it starts from the game as CORA has it now, not as this shelf loaded it,
+    // and an edit made elsewhere since isn't undone by marking the game owned.
+    private async Task SetOwnedAsync(string id, bool owned)
+    {
+        var latest = await Shelf.GetAsync(id);
+        Put(await Shelf.UpdateAsync(id, GameDetailsForm.From(latest with { Owned = owned }).ToUpdate()));
+    }
+
+    private async Task RemoveAsync(BoardGame game)
+    {
+        var removed = await SaveAsync(async () =>
+        {
+            await Shelf.RemoveAsync(game.Id);
+            Games!.RemoveAll(g => g.Id == game.Id);
+        });
+        if (removed)
+        {
+            var plays = game.Plays.Count == 0 ? "" : $" and its {GameFormat.Plays(game.Plays.Count).ToLowerInvariant()}";
+            notice = new Notice($"Removed {game.Name}{plays}", Undo: () => PutBackAsync(game));
+        }
+    }
+
+    // Adds the game again with its details, then puts back where it was, its rating and its plays, oldest first.
+    private Task PutBackAsync(BoardGame game) =>
+        SaveAsync(async () =>
+        {
+            var form = GameDetailsForm.From(game);
+            var back = (await Shelf.AddAsync(form.ToAdd() with { WikidataId = game.WikidataId })).Game;
+            Put(back);
+            // Once the game is back, each step lands on the board as it saves, and a step that fails says the game is back
+            // without all of it, not that nothing saved.
+            try
+            {
+                foreach (var play in game.Plays.Reverse())
+                {
+                    back = await Shelf.LogPlayAsync(back.Id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
+                    Put(back);
+                }
+
+                if (back.State != game.State)
+                {
+                    back = await Shelf.MoveAsync(back.Id, new MoveBoardGameRequest(game.State));
+                    Put(back);
+                }
+
+                if (back.Rating != game.Rating)
+                {
+                    Put(await Shelf.RateAsync(back.Id, new RateBoardGameRequest(game.Rating)));
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+            {
+                message = $"{game.Name} is back on the shelf, but not all of it: {ex.Message}";
+            }
+            catch (JsonException)
+            {
+                message = $"{game.Name} is back on the shelf, but not all of it. {UnreadableAnswer}";
+            }
+        });
+
+    private void Put(BoardGame game)
+    {
+        var at = Games!.FindIndex(g => g.Id == game.Id);
+        if (at >= 0)
+        {
+            Games[at] = game;
+        }
+        else
+        {
+            Games.Add(game);
+        }
+    }
+
+    /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
+    private async Task<bool> SaveAsync(Func<Task> change, string failed = "That change didn't save.")
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = null;
+            message = $"{failed} {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = null;
+            message = UnreadableAnswer;
+        }
+
+        return false;
+    }
+}
