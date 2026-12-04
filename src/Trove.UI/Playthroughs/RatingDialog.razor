@@ -1,16 +1,17 @@
-@* Asked when a video or a book moves to Done. "No rating" still marks it done, just unrated. *@
+@* Asked when a video, a book, a movie or a show moves to Done, and from a menu's Rate. "No rating" still marks it done,
+   just unrated (or, from the menu, clears the rating). *@
 
 <div class="trove-dialog-backdrop" @onclick="Cancel">
     <div class="trove-dialog trove-card" role="dialog" aria-modal="true" aria-labelledby="trove-rate-title" @onclick:stopPropagation="true" @onkeydown="OnKey">
         <div>
-            <h2 id="trove-rate-title">Rate it</h2>
+            <h2 id="trove-rate-title">@Heading</h2>
             <p class="trove-dialog-video">@Subject</p>
         </div>
         <StarRatingInput @bind-Value="rating" Label="Your rating" />
         <div class="trove-dialog-actions">
             <button type="button" class="trove-button is-quiet" @onclick="Cancel">Cancel</button>
-            <button type="button" class="trove-button" @onclick="() => OnDone.InvokeAsync(null)">No rating</button>
-            <button type="button" class="trove-button is-primary" disabled="@(rating is null)" @onclick="() => OnDone.InvokeAsync(rating)">Save</button>
+            <button type="button" class="trove-button trove-rate-none" @onclick="() => OnDone.InvokeAsync(null)">No rating</button>
+            <button type="button" class="trove-button is-primary trove-rate-save" disabled="@(rating is null)" @onclick="() => OnDone.InvokeAsync(rating)">Save</button>
         </div>
     </div>
 </div>
@@ -20,6 +21,9 @@
 
     /// <summary>What is being rated, as the dialog names it: a game for a playthrough, a book's title.</summary>
     [Parameter, EditorRequired] public string Subject { get; set; } = "";
+
+    /// <summary>The dialog's title; a show just finished says so.</summary>
+    [Parameter] public string Heading { get; set; } = "Rate it";
 
     /// <summary>The rating it already has, if any.</summary>
     [Parameter] public decimal? Initial { get; set; }

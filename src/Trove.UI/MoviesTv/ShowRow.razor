@@ -1,0 +1,113 @@
+@* One show as a row: its poster, title (opens its page with the episodes), a TV tag with the year, network and
+   status, and where you are in it: the next episode with a bar of how much is watched, or caught up, or finished. The
+   row's own button marks the next episode watched in one tap; everything else is in the ⋯ menu. *@
+@using Trove.Core.MoviesTv
+
+<article class="trove-row-item has-thumb trove-screen trove-show @(Show.OnWishlist() ? "is-wishlist" : "")" data-show="@Show.Id">
+    <a class="trove-screen-thumb" href="@Page" tabindex="-1" aria-hidden="true"><Poster Url="@Show.ImageUrl" Title="@Show.Title" /></a>
+    <div class="trove-row-body">
+        <a class="trove-screen-title" href="@Page">@Show.Title</a>
+        <p class="trove-screen-facts">
+            <span class="trove-kind-tag is-tv">TV</span>
+            @if (ScreenFormat.Facts(Show) is { Length: > 0 } facts)
+            {
+                <span>@facts</span>
+            }
+        </p>
+        @if (Line.Kind != ShowStatusKind.NoEpisodes || Show.State is not (ScreenState.Backlog or ScreenState.UpNext))
+        {
+            <p class="trove-show-line is-@Line.Kind.ToString().ToLowerInvariant()" title="@Line.Text()">
+                <span class="trove-show-lead">@Line.Lead</span>
+                @if (Line.EpisodeName is { } name)
+                {
+                    <span class="trove-show-episode">@name</span>
+                }
+            </p>
+        }
+        @if (Show.EpisodeCount > 0 && (Show.WatchedCount > 0 || Show.State is ScreenState.InProgress or ScreenState.Done))
+        {
+            <div class="trove-show-progress">
+                <span class="trove-show-bar" aria-hidden="true"><span style="width: @(Show.Percent())%"></span></span>
+                <span class="trove-show-count">@Show.WatchedLine()</span>
+            </div>
+        }
+        @if (Show.Owned || Show.OnWishlist())
+        {
+            <p class="trove-screen-status">
+                @if (Show.Owned)
+                {
+                    <span class="trove-game-owned">Owned</span>
+                }
+                else
+                {
+                    <span class="trove-game-wishlist">Wishlist</span>
+                }
+            </p>
+        }
+        @if (Show.Rating is { } rating)
+        {
+            <StarRatingInput Value="rating" ReadOnly="true" Label="@($"Rated {VideoFormat.Stars(rating)} of 5")" />
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (Show.NextToWatch(Today) is { } next)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-show-watched" @onclick="() => OnWatchedNext.InvokeAsync(Show)"
+                    aria-label="@($"Mark {next.Code()} of {Show.Title} watched")">✓ Watched @next.Code()</button>
+        }
+        <RowMenu Label="@($"More for {Show.Title}")">
+            @if (Show.State.ShowForward() is { } forward)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-forward" @onclick="() => OnMove.InvokeAsync((Show, forward.To))">@forward.Label</button>
+            }
+            @foreach (var state in OtherMoves)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Show, state))">@($"Move to {state.Label()}")</button>
+            }
+            <hr class="trove-menu-divider" />
+            <button type="button" role="menuitem" class="trove-menu-item trove-screen-rate" @onclick="() => OnRate.InvokeAsync(Show)">@(Show.Rating is null ? "Rate…" : "Change rating…")</button>
+            <button type="button" role="menuitem" class="trove-menu-item trove-screen-own" @onclick="() => OnToggleOwned.InvokeAsync(Show)">@(Show.Owned ? "Mark not owned" : "Mark owned")</button>
+            <a role="menuitem" class="trove-menu-item trove-show-episodes" href="@Page">Episodes and details</a>
+            @if (Show.TvmazeId is not null)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-show-refresh" @onclick="() => OnRefresh.InvokeAsync(Show)">Check for new episodes</button>
+            }
+            @if (Show.TvmazeUrl is { } tvmaze)
+            {
+                <a role="menuitem" class="trove-menu-item trove-external" href="@tvmaze" target="_blank" rel="noopener noreferrer">Open on TVmaze ↗</a>
+            }
+            <hr class="trove-menu-divider" />
+            @if (Show.State != ScreenState.Skipped)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-skip" @onclick="() => OnMove.InvokeAsync((Show, ScreenState.Skipped))">Skip</button>
+            }
+            <button type="button" role="menuitem" class="trove-menu-item is-danger trove-screen-remove" @onclick="() => OnRemove.InvokeAsync(Show)">Remove</button>
+        </RowMenu>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Show Show { get; set; } = default!;
+
+    /// <summary>The person's own date, which decides whether the next episode is out yet.</summary>
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    [Parameter] public EventCallback<(Show Show, ScreenState State)> OnMove { get; set; }
+
+    /// <summary>The row's main button: marks the next episode watched.</summary>
+    [Parameter] public EventCallback<Show> OnWatchedNext { get; set; }
+
+    [Parameter] public EventCallback<Show> OnRate { get; set; }
+
+    [Parameter] public EventCallback<Show> OnToggleOwned { get; set; }
+
+    [Parameter] public EventCallback<Show> OnRefresh { get; set; }
+
+    [Parameter] public EventCallback<Show> OnRemove { get; set; }
+
+    private string Page => "library/shows/" + Uri.EscapeDataString(Show.Id);
+
+    private ShowStatusLine Line => Show.Line(Today);
+
+    private IEnumerable<ScreenState> OtherMoves => ScreenStates.Columns.Where(s => s != Show.State && s != Show.State.ShowForward()?.To);
+}

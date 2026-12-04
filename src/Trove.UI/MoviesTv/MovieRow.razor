@@ -1,0 +1,91 @@
+@* One movie as a row: its poster, title (opens its page), a Movie tag with the year and length, and what's known of
+   where it stands (owned or wished for, the day it was watched, the rating). The row's own button is Watched, which
+   moves it to Done and asks for a rating; everything else is in the ⋯ menu. *@
+@using Trove.Core.MoviesTv
+
+<article class="trove-row-item has-thumb trove-screen trove-movie @(Movie.OnWishlist() ? "is-wishlist" : "")" data-movie="@Movie.Id">
+    <a class="trove-screen-thumb" href="@Page" tabindex="-1" aria-hidden="true"><Poster Url="@Movie.ImageUrl" Title="@Movie.Title" /></a>
+    <div class="trove-row-body">
+        <a class="trove-screen-title" href="@Page">@Movie.Title</a>
+        <p class="trove-screen-facts">
+            <span class="trove-kind-tag is-movie">Movie</span>
+            @if (ScreenFormat.Facts(Movie) is { Length: > 0 } facts)
+            {
+                <span>@facts</span>
+            }
+        </p>
+        @if (Movie.Owned || Movie.OnWishlist() || Movie.WatchedOn is not null)
+        {
+            <p class="trove-screen-status">
+                @if (Movie.WatchedOn is { } watched)
+                {
+                    <span class="trove-screen-watched">Watched @ScreenFormat.Day(watched)</span>
+                }
+                @if (Movie.Owned)
+                {
+                    <span class="trove-game-owned">Owned</span>
+                }
+                else if (Movie.OnWishlist())
+                {
+                    <span class="trove-game-wishlist">Wishlist</span>
+                }
+            </p>
+        }
+        @if (Movie.Rating is { } rating)
+        {
+            <StarRatingInput Value="rating" ReadOnly="true" Label="@($"Rated {VideoFormat.Stars(rating)} of 5")" />
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (Movie.CanMarkWatched())
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-movie-watched" @onclick="() => OnWatched.InvokeAsync(Movie)"
+                    aria-label="@($"Mark {Movie.Title} watched")">✓ Watched</button>
+        }
+        <RowMenu Label="@($"More for {Movie.Title}")">
+            @if (Movie.State.MovieForward() is { } forward)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-forward" @onclick="() => OnMove.InvokeAsync((Movie, forward.To))">@forward.Label</button>
+            }
+            @foreach (var state in OtherMoves)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Movie, state))">@($"Move to {state.Label()}")</button>
+            }
+            <hr class="trove-menu-divider" />
+            <button type="button" role="menuitem" class="trove-menu-item trove-screen-rate" @onclick="() => OnRate.InvokeAsync(Movie)">@(Movie.Rating is null ? "Rate…" : "Change rating…")</button>
+            <button type="button" role="menuitem" class="trove-menu-item trove-screen-own" @onclick="() => OnToggleOwned.InvokeAsync(Movie)">@(Movie.Owned ? "Mark not owned" : "Mark owned")</button>
+            <a role="menuitem" class="trove-menu-item" href="@Page">Details</a>
+            @if (Movie.WikidataUrl is { } wikidata)
+            {
+                <a role="menuitem" class="trove-menu-item trove-external" href="@wikidata" target="_blank" rel="noopener noreferrer">Open on Wikidata ↗</a>
+            }
+            <hr class="trove-menu-divider" />
+            @if (Movie.State != ScreenState.Skipped)
+            {
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-skip" @onclick="() => OnMove.InvokeAsync((Movie, ScreenState.Skipped))">Skip</button>
+            }
+            <button type="button" role="menuitem" class="trove-menu-item is-danger trove-screen-remove" @onclick="() => OnRemove.InvokeAsync(Movie)">Remove</button>
+        </RowMenu>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Movie Movie { get; set; } = default!;
+
+    [Parameter] public EventCallback<(Movie Movie, ScreenState State)> OnMove { get; set; }
+
+    /// <summary>The row's main button: Watched, which moves to Done by way of the rating.</summary>
+    [Parameter] public EventCallback<Movie> OnWatched { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnRate { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnToggleOwned { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnRemove { get; set; }
+
+    private string Page => "library/movies/" + Uri.EscapeDataString(Movie.Id);
+
+    // Done is the Watched button's; the menu offers it only when the button isn't there.
+    private IEnumerable<ScreenState> OtherMoves => ScreenStates.Columns.Where(s =>
+        s != Movie.State && s != Movie.State.MovieForward()?.To && !(s == ScreenState.Done && Movie.CanMarkWatched()));
+}

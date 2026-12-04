@@ -1,0 +1,649 @@
+@page "/library/movies-tv"
+@inject IMoviesTvBoard Board
+@inject TimeProvider Time
+@using System.Text.Json
+@using Trove.Core.MoviesTv
+
+@* Movies and shows on one board, told apart by a tag on each row and the Movies / TV filter. A movie's row button is
+   Watched (to Done, with a rating); a show's marks its next episode watched, which starts the show and, for a show
+   that has ended, finishes it. *@
+
+<PageTitle>Movies and TV · Trove</PageTitle>
+
+@if (Entries is null)
+{
+    <h1>Movies and TV</h1>
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>The board didn't load. @loadError</span>
+            <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<header class="trove-page-header trove-screen-header">
+    <div class="trove-page-heading">
+        <h1>Movies and TV</h1>
+        <p class="trove-lead trove-board-lead">Movies to see and shows you're following, with the next episode one tap away.</p>
+    </div>
+    <div class="trove-toolbar">
+        <div class="trove-segmented trove-kind-filter" role="group" aria-label="Kind">
+            @foreach (var choice in Enum.GetValues<KindFilter>())
+            {
+                <button type="button" class="trove-segment @(kind == choice ? "is-on" : "")" data-kind="@choice" aria-pressed="@(kind == choice ? "true" : "false")" @onclick="() => kind = choice">
+                    @KindLabel(choice) <span class="trove-count">@Entries.Count(e => FitsKind(e, choice) && FitsOwnership(e, ownership) && VisibleColumns.Contains(e.State))</span>
+                </button>
+            }
+        </div>
+        <div class="trove-segmented trove-own-filter" role="group" aria-label="Ownership">
+            @foreach (var choice in Enum.GetValues<Ownership>())
+            {
+                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => ownership = choice">
+                    @choice <span class="trove-count">@Entries.Count(e => FitsKind(e, kind) && FitsOwnership(e, choice) && VisibleColumns.Contains(e.State))</span>
+                </button>
+            }
+        </div>
+        <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showSkipped ? "true" : "false")" @onclick="() => showSkipped = !showSkipped">
+            @(showSkipped ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(ScreenState.Skipped)</span>
+        </button>
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-screen" : null)"
+                @onclick="() => showAdd = !showAdd">+ Add</button>
+    </div>
+</header>
+
+@if (showAdd)
+{
+    <AddMovieOrShow @key="addKey" StartWithShow="kind == KindFilter.TV" AddMovie="AddMovieAsync" AddShow="AddShowAsync" OnClose="() => showAdd = false" />
+}
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+<div class="trove-tabs" role="tablist" aria-label="Columns">
+    @foreach (var state in ScreenStates.All)
+    {
+        <button type="button" role="tab" class="trove-tab @(state == tab ? "is-active" : "")" aria-selected="@(state == tab ? "true" : "false")" @onclick="() => tab = state">
+            @state.Label() <span class="trove-count">@Count(state)</span>
+        </button>
+    }
+</div>
+
+<section class="trove-video-board trove-screen-board">
+    @foreach (var state in VisibleColumns)
+    {
+        <div class="trove-video-column @(state == tab ? "is-current" : "")" aria-label="@state.Label()">
+            <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
+            @foreach (var entry in InColumn(state))
+            {
+                @if (entry.Movie is { } movie)
+                {
+                    <MovieRow @key="entry.Key" Movie="movie" OnWatched="AskWatched" OnMove="MoveMovieAsync" OnRate="AskRating"
+                              OnToggleOwned="ToggleOwnedAsync" OnRemove="RemoveAsync" />
+                }
+                else if (entry.Show is { } show)
+                {
+                    <ShowRow @key="entry.Key" Show="show" Today="Today" OnWatchedNext="WatchedNextAsync" OnMove="MoveShowAsync" OnRate="AskRating"
+                             OnToggleOwned="ToggleOwnedAsync" OnRefresh="RefreshAsync" OnRemove="RemoveAsync" />
+                }
+            }
+            @if (Count(state) == 0)
+            {
+                <p class="trove-empty">@Empty(state)</p>
+            }
+        </div>
+    }
+</section>
+
+@if (ratingAsk is { } ask)
+{
+    <RatingDialog @key="ask" Subject="@ask.Subject" Heading="@ask.Heading" Initial="ask.Initial" OnDone="RatedAsync" OnCancel="() => ratingAsk = null" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    private bool showSkipped;
+    private KindFilter kind;
+    private Ownership ownership;
+    private bool showAdd;
+    private int addKey;
+    private Notice? notice;
+    private string? message;
+    private string? loadError;
+    private ScreenState tab = ScreenState.UpNext;
+    private RatingAsk? ratingAsk;
+    private List<Movie>? movies;
+    private List<Show>? shows;
+
+    /// <summary>Which kinds the board shows.</summary>
+    private enum KindFilter { All, Movies, TV }
+
+    /// <summary>The three ways the board can be narrowed by ownership, as board games have.</summary>
+    private enum Ownership { All, Owned, Wishlist }
+
+    /// <summary>The rating dialog's question and what its answer saves.</summary>
+    private sealed record RatingAsk(string Subject, decimal? Initial, Func<decimal?, Task> Save, string Heading = "Rate it");
+
+    /// <summary>A movie or a show, so both can share a column and its order.</summary>
+    private sealed record Entry(Movie? Movie, Show? Show)
+    {
+        public string Key => Movie is not null ? "m:" + Movie.Id : "s:" + Show!.Id;
+        public string Title => Movie?.Title ?? Show!.Title;
+        public ScreenState State => Movie?.State ?? Show!.State;
+        public bool Owned => Movie?.Owned ?? Show!.Owned;
+        public bool OnWishlist => Movie?.OnWishlist() ?? Show!.OnWishlist();
+    }
+
+    // Built once per change rather than on every count the toolbar and columns ask for.
+    private List<Entry>? entries;
+
+    private List<Entry>? Entries => movies is null || shows is null
+        ? null
+        : entries ??= [.. movies.Select(m => new Entry(m, null)), .. shows.Select(s => new Entry(null, s))];
+
+    private IEnumerable<ScreenState> VisibleColumns =>
+        showSkipped || tab == ScreenState.Skipped ? ScreenStates.All : ScreenStates.Columns;
+
+    // The browser's own date, so a movie watched late in the evening lands on the person's day.
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            var board = await Board.GetBoardAsync();
+            movies = [.. board.Movies];
+            shows = [.. board.Shows];
+            entries = null;
+            // An empty board opens with the add form, since adding is the only thing to do; otherwise the phone opens
+            // on what you're watching, when there's anything there.
+            showAdd = showAdd || (movies.Count == 0 && shows.Count == 0);
+            if (Entries!.Any(e => e.State == ScreenState.InProgress))
+            {
+                tab = ScreenState.InProgress;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private static string KindLabel(KindFilter choice) => choice switch
+    {
+        KindFilter.Movies => "Movies",
+        KindFilter.TV => "TV",
+        _ => "All",
+    };
+
+    private static bool FitsKind(Entry entry, KindFilter choice) => choice switch
+    {
+        KindFilter.Movies => entry.Movie is not null,
+        KindFilter.TV => entry.Show is not null,
+        _ => true,
+    };
+
+    private static bool FitsOwnership(Entry entry, Ownership choice) => choice switch
+    {
+        Ownership.Owned => entry.Owned,
+        Ownership.Wishlist => entry.OnWishlist,
+        _ => true,
+    };
+
+    private IEnumerable<Entry> Shown => Entries!.Where(e => FitsKind(e, kind) && FitsOwnership(e, ownership));
+
+    private int Count(ScreenState state) => Shown.Count(e => e.State == state);
+
+    // Done shows the most recently watched movie first (shows have no finish day, so they follow by title). The
+    // Backlog and Up next put what you own ahead of your wishlist, so the two sit in groups; the rest go by title.
+    private IEnumerable<Entry> InColumn(ScreenState state)
+    {
+        var entries = Shown.Where(e => e.State == state);
+        return state switch
+        {
+            ScreenState.Done => entries.OrderByDescending(e => e.Movie?.WatchedOn ?? DateOnly.MinValue).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase),
+            ScreenState.Backlog or ScreenState.UpNext => entries.OrderBy(e => e.OnWishlist).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase),
+            _ => entries.OrderBy(e => e.Title, StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    private string Empty(ScreenState state)
+    {
+        var noun = kind switch { KindFilter.Movies => "movies", KindFilter.TV => "shows", _ => "movies or shows" };
+        return ownership switch
+        {
+            Ownership.Owned => $"No {noun} you own here.",
+            Ownership.Wishlist when state is ScreenState.Backlog or ScreenState.UpNext => "Nothing on your wishlist here.",
+            Ownership.Wishlist when state is ScreenState.Skipped => "Skipped ones aren't on your wishlist.",
+            Ownership.Wishlist => $"Wishlist {noun} haven't been started, so none are here.",
+            _ => (state, kind) switch
+            {
+                (ScreenState.Backlog, KindFilter.Movies) => "Press Add for a movie you'd like to see.",
+                (ScreenState.Backlog, KindFilter.TV) => "Press Add for a show you'd like to watch.",
+                (ScreenState.Backlog, _) => "Press Add for a movie or show you'd like to watch.",
+                (ScreenState.UpNext, _) => "Move something here when you want to watch it soon.",
+                (ScreenState.InProgress, KindFilter.Movies) => "Start a movie and it waits here until you've seen it.",
+                (ScreenState.InProgress, _) => "Mark an episode watched and its show moves here.",
+                (ScreenState.Done, KindFilter.Movies) => "Movies you've watched land here.",
+                (ScreenState.Done, KindFilter.TV) => "Shows you've finished land here.",
+                (ScreenState.Done, _) => "Movies you've watched and shows you've finished land here.",
+                _ => "Nothing skipped.",
+            },
+        };
+    }
+
+    // Adding
+
+    private async Task<string?> AddMovieAsync(AddMovieRequest request)
+    {
+        message = null;
+        try
+        {
+            var result = await Board.AddMovieAsync(request);
+            var movie = result.Movie;
+            Put(movie);
+            Added(movie.State, isShow: false, movie.Owned);
+            notice = result.AlreadyAdded
+                ? new Notice($"{movie.Title} was already on the board. It's in {movie.State.Label()}.")
+                : new Notice(movie.Owned ? $"Added {movie.Title} to the Backlog as owned" : $"Added {movie.Title} to your wishlist", Undo: () => SaveAsync(async () =>
+                {
+                    await Board.RemoveMovieAsync(movie.Id);
+                    Forget(movie);
+                }));
+            // The add form calls this as a plain delegate, so the page doesn't re-render by itself.
+            StateHasChanged();
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return $"That movie didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            return $"That movie may have saved. {UnreadableAnswer}";
+        }
+    }
+
+    private async Task<string?> AddShowAsync(AddShowRequest request)
+    {
+        message = null;
+        try
+        {
+            var result = await Board.AddShowAsync(request);
+            var show = result.Show;
+            Put(show);
+            Added(show.State, isShow: true, show.Owned);
+            var noList = request.TvmazeId is not null && show.EpisodeCount == 0 && !result.AlreadyAdded
+                ? " TVmaze didn't answer, so its episodes aren't in yet. Check for new episodes later."
+                : "";
+            notice = result.AlreadyAdded
+                ? new Notice($"{show.Title} was already on the board. It's in {show.State.Label()}.")
+                : new Notice((show.Owned ? $"Added {show.Title} to the Backlog as owned" : $"Added {show.Title} to your wishlist") + noList, Undo: () => SaveAsync(async () =>
+                {
+                    await Board.RemoveShowAsync(show.Id);
+                    Forget(show);
+                }));
+            StateHasChanged();
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return $"That show didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            return $"That show may have saved. {UnreadableAnswer}";
+        }
+    }
+
+    // What was just added shows where it landed, even when a filter would have hidden it.
+    private void Added(ScreenState state, bool isShow, bool owned)
+    {
+        tab = state;
+        showAdd = false;
+        addKey++;
+        if (kind == (isShow ? KindFilter.Movies : KindFilter.TV))
+        {
+            kind = KindFilter.All;
+        }
+
+        if ((ownership == Ownership.Owned && !owned) || (ownership == Ownership.Wishlist && owned))
+        {
+            ownership = Ownership.All;
+        }
+    }
+
+    // Movies
+
+    private void AskWatched(Movie movie) =>
+        ratingAsk = new RatingAsk(movie.Title, movie.Rating, stars => MoveMovieToAsync(movie, ScreenState.Done, stars, rate: true), "Watched it? Rate it");
+
+    private async Task MoveMovieAsync((Movie Movie, ScreenState State) move)
+    {
+        if (move.State == ScreenState.Done && move.Movie.State != ScreenState.Done)
+        {
+            // Watching a movie asks for a rating, as finishing a book or a game does.
+            AskWatched(move.Movie);
+            return;
+        }
+
+        await MoveMovieToAsync(move.Movie, move.State);
+    }
+
+    private async Task MoveMovieToAsync(Movie before, ScreenState state, decimal? newRating = null, bool rate = false)
+    {
+        var saved = await SaveAsync(async () =>
+        {
+            // Each step lands on the board as it saves, so a later step that fails leaves the board as CORA has it.
+            var moved = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(state, Today));
+            Put(moved);
+            if (rate && newRating != moved.Rating)
+            {
+                Put(await Board.RateMovieAsync(before.Id, new(newRating)));
+            }
+        });
+        if (saved)
+        {
+            var text = state switch
+            {
+                ScreenState.Skipped => $"Skipped {before.Title}",
+                ScreenState.Done => rate && newRating is { } s ? $"Watched {before.Title} and rated it {VideoFormat.Stars(s)} of 5" : $"Watched {before.Title}",
+                _ => $"Moved {before.Title} to {state.Label()}",
+            };
+            notice = new Notice(text, Undo: () => SaveAsync(async () =>
+            {
+                // The old day watched goes back with it, so undoing a move out of Done keeps the day it was.
+                var back = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(before.State, Today, before.WatchedOn));
+                Put(back);
+                if (back.Rating != before.Rating)
+                {
+                    Put(await Board.RateMovieAsync(before.Id, new(before.Rating)));
+                }
+            }));
+        }
+    }
+
+    // Shows
+
+    private async Task WatchedNextAsync(Show before)
+    {
+        if (before.NextToWatch(Today) is not { } next)
+        {
+            return;
+        }
+
+        Show? after = null;
+        var saved = await SaveAsync(async () =>
+        {
+            after = await Board.SetProgressAsync(before.Id, new ProgressRequest(next.Season, next.Number, Today));
+            Put(after);
+        });
+        if (!saved || after is null)
+        {
+            return;
+        }
+
+        Func<Task> undo = () => SaveAsync(() => MoviesTvRestore.ProgressBackAsync(Board, before, Today, Put));
+        if (after.State == ScreenState.Done && before.State != ScreenState.Done)
+        {
+            // The last episode of a show that has ended finishes it: ask for a rating, as a move to Done does.
+            notice = new Notice($"Watched {next.Code()} and finished {before.Title}", Undo: undo);
+            var finished = after;
+            ratingAsk = new RatingAsk(before.Title, finished.Rating, async stars =>
+            {
+                if (stars == finished.Rating)
+                {
+                    return;
+                }
+
+                if (await SaveAsync(async () => Put(await Board.RateShowAsync(finished.Id, new(stars)))))
+                {
+                    notice = new Notice(stars is { } s ? $"Finished {before.Title} and rated it {VideoFormat.Stars(s)} of 5" : $"Finished {before.Title}", Undo: undo);
+                }
+            }, "Finished! Rate it");
+            return;
+        }
+
+        var moved = after.State != before.State ? $" It's in {after.State.Label()} now." : "";
+        notice = new Notice($"Watched {next.Code()} of {before.Title}.{moved}", Undo: undo);
+    }
+
+    private async Task MoveShowAsync((Show Show, ScreenState State) move)
+    {
+        if (move.State == ScreenState.Done && move.Show.State != ScreenState.Done)
+        {
+            ratingAsk = new RatingAsk(move.Show.Title, move.Show.Rating, stars => MoveShowToAsync(move.Show, ScreenState.Done, stars, rate: true));
+            return;
+        }
+
+        await MoveShowToAsync(move.Show, move.State);
+    }
+
+    private async Task MoveShowToAsync(Show before, ScreenState state, decimal? newRating = null, bool rate = false)
+    {
+        var saved = await SaveAsync(async () =>
+        {
+            var moved = await Board.MoveShowAsync(before.Id, new MoveShowRequest(state));
+            Put(moved);
+            if (rate && newRating != moved.Rating)
+            {
+                Put(await Board.RateShowAsync(before.Id, new(newRating)));
+            }
+        });
+        if (saved)
+        {
+            notice = new Notice(
+                state == ScreenState.Skipped ? $"Skipped {before.Title}" : $"Moved {before.Title} to {state.Label()}",
+                Undo: () => SaveAsync(async () =>
+                {
+                    var back = await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State));
+                    Put(back);
+                    if (back.Rating != before.Rating)
+                    {
+                        Put(await Board.RateShowAsync(before.Id, new(before.Rating)));
+                    }
+                }));
+        }
+    }
+
+    private async Task RefreshAsync(Show before)
+    {
+        ShowDetail? detail = null;
+        if (await SaveAsync(async () =>
+            {
+                detail = await Board.RefreshShowAsync(before.Id);
+                Put(detail.Show);
+            }) && detail is not null)
+        {
+            var added = detail.Show.EpisodeCount - before.EpisodeCount;
+            notice = new Notice(added switch
+            {
+                > 1 => $"{added} new episodes of {before.Title}",
+                1 => $"1 new episode of {before.Title}",
+                _ => $"No new episodes of {before.Title} yet",
+            });
+        }
+    }
+
+    // Both
+
+    private void AskRating(Movie movie) =>
+        ratingAsk = new RatingAsk(movie.Title, movie.Rating, async stars =>
+        {
+            if (await SaveAsync(async () => Put(await Board.RateMovieAsync(movie.Id, new(stars)))))
+            {
+                notice = Rated(movie.Title, stars, () => SaveAsync(async () => Put(await Board.RateMovieAsync(movie.Id, new(movie.Rating)))));
+            }
+        });
+
+    private void AskRating(Show show) =>
+        ratingAsk = new RatingAsk(show.Title, show.Rating, async stars =>
+        {
+            if (await SaveAsync(async () => Put(await Board.RateShowAsync(show.Id, new(stars)))))
+            {
+                notice = Rated(show.Title, stars, () => SaveAsync(async () => Put(await Board.RateShowAsync(show.Id, new(show.Rating)))));
+            }
+        });
+
+    private static Notice Rated(string title, decimal? stars, Func<Task> undo) =>
+        new(stars is { } s ? $"Rated {title} {VideoFormat.Stars(s)} of 5" : $"Cleared the rating on {title}", Undo: undo);
+
+    private async Task RatedAsync(decimal? stars)
+    {
+        if (ratingAsk is not { } ask)
+        {
+            return;
+        }
+
+        ratingAsk = null;
+        await ask.Save(stars);
+    }
+
+    private async Task ToggleOwnedAsync(Movie movie)
+    {
+        var owned = !movie.Owned;
+        if (await SaveAsync(async () => Put(await Board.UpdateMovieAsync(movie.Id, MovieDetailsForm.From(movie with { Owned = owned }).ToUpdate()))))
+        {
+            notice = new Notice(OwnedText(movie.Title, owned, movie.OnWishlist()),
+                Undo: () => SaveAsync(async () => Put(await Board.UpdateMovieAsync(movie.Id, MovieDetailsForm.From(movie).ToUpdate()))));
+        }
+    }
+
+    private async Task ToggleOwnedAsync(Show show)
+    {
+        var owned = !show.Owned;
+        if (await SaveAsync(async () => Put(await Board.UpdateShowAsync(show.Id, ShowDetailsForm.From(show with { Owned = owned }).ToUpdate()))))
+        {
+            notice = new Notice(OwnedText(show.Title, owned, show.OnWishlist()),
+                Undo: () => SaveAsync(async () => Put(await Board.UpdateShowAsync(show.Id, ShowDetailsForm.From(show).ToUpdate()))));
+        }
+    }
+
+    private static string OwnedText(string title, bool owned, bool wasWishlist) =>
+        owned ? wasWishlist ? $"Marked {title} owned. It's off your wishlist." : $"Marked {title} owned" : $"Marked {title} not owned";
+
+    private async Task RemoveAsync(Movie movie)
+    {
+        if (await SaveAsync(async () =>
+            {
+                await Board.RemoveMovieAsync(movie.Id);
+                Forget(movie);
+            }))
+        {
+            notice = new Notice($"Removed {movie.Title}", Undo: () => SaveAsync(() => MoviesTvRestore.PutBackAsync(Board, movie, Today, Put)));
+        }
+    }
+
+    private async Task RemoveAsync(Show show)
+    {
+        if (await SaveAsync(async () =>
+            {
+                await Board.RemoveShowAsync(show.Id);
+                Forget(show);
+            }))
+        {
+            var progress = show.WatchedCount > 0 ? $" and your place in it ({show.WatchedThrough!.Code()})" : "";
+            notice = new Notice($"Removed {show.Title}{progress}", Undo: () => SaveAsync(async () =>
+            {
+                var (_, kept) = await MoviesTvRestore.PutBackAsync(Board, show, Today, Put);
+                if (!kept)
+                {
+                    message = $"{show.Title} is back, but TVmaze's episode list didn't come with it, so your place in it ({show.WatchedThrough!.Code()}) couldn't be put back. Check for new episodes on its page, then mark it again.";
+                }
+            }));
+        }
+    }
+
+    private void Forget(Movie movie)
+    {
+        movies!.RemoveAll(m => m.Id == movie.Id);
+        entries = null;
+    }
+
+    private void Forget(Show show)
+    {
+        shows!.RemoveAll(s => s.Id == show.Id);
+        entries = null;
+    }
+
+    private void Put(Movie movie)
+    {
+        entries = null;
+        var at = movies!.FindIndex(m => m.Id == movie.Id);
+        if (at >= 0)
+        {
+            movies[at] = movie;
+        }
+        else
+        {
+            movies.Add(movie);
+        }
+    }
+
+    private void Put(Show show)
+    {
+        entries = null;
+        var at = shows!.FindIndex(s => s.Id == show.Id);
+        if (at >= 0)
+        {
+            shows[at] = show;
+        }
+        else
+        {
+            shows.Add(show);
+        }
+    }
+
+    /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
+    private async Task<bool> SaveAsync(Func<Task> change)
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = null;
+            message = $"That change didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = null;
+            message = UnreadableAnswer;
+        }
+
+        return false;
+    }
+}

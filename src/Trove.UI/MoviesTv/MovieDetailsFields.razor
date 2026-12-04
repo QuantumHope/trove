@@ -1,0 +1,33 @@
+@* The fields of a movie typed in or edited. Only the title is needed; the module checks the rest and says what's wrong. *@
+
+<div class="trove-game-fields trove-screen-fields">
+    <label class="trove-field is-game-name">
+        <span class="trove-field-label">Title</span>
+        <input id="@($"{IdPrefix}-title")" type="text" autocomplete="off" @bind="Form.Title" @bind:event="oninput" maxlength="200" required @ref="TitleInput" />
+    </label>
+    <label class="trove-field is-number">
+        <span class="trove-field-label">Year</span>
+        <input id="@($"{IdPrefix}-year")" type="number" inputmode="numeric" min="1870" max="2100" @bind="Form.Year" />
+    </label>
+    <label class="trove-field is-number is-runtime">
+        <span class="trove-field-label">Minutes</span>
+        <input id="@($"{IdPrefix}-minutes")" type="number" inputmode="numeric" min="1" max="1000" @bind="Form.RuntimeMinutes" />
+    </label>
+    <label class="trove-field is-designers">
+        <span class="trove-field-label">Directed by <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-directors")" type="text" autocomplete="off" @bind="Form.Directors" @bind:event="oninput" maxlength="300" />
+    </label>
+    <label class="trove-field is-picture">
+        <span class="trove-field-label">Poster link <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-poster")" type="url" inputmode="url" autocomplete="off" placeholder="https://…" @bind="Form.ImageUrl" @bind:event="oninput" maxlength="2048" />
+    </label>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MovieDetailsForm Form { get; set; } = default!;
+
+    /// <summary>Keeps the inputs' ids apart when two forms could be on one page.</summary>
+    [Parameter] public string IdPrefix { get; set; } = "movie";
+
+    public ElementReference TitleInput { get; private set; }
+}
