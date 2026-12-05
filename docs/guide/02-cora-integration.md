@@ -74,9 +74,6 @@ browser sends can point a forward at a route the list doesn't name, and a new mo
 | `GET setup` | the same (`?admin=true` for CORA's admin) |
 | `PUT setup/cora-address` | `PUT /admin/cora`, admin only |
 
-The `games`, `steam` and `resume` routes are on CORA's `main`, but the screens that use them are still on Trove's
-`feat/steam-resume` branch.
-
 ### Sign-in
 
 CORA signs you in; the module trusts CORA to say who you are.

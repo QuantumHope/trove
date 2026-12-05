@@ -5,8 +5,8 @@ summary: What the module stores and how, what the browser keeps, and how a saved
 
 # Saving and loading state
 
-Everything that matters is kept by the module, in its own SQLite file. The app keeps only a theme, where you stopped in a
-video, and a copy of what it last saw so it can open without a connection.
+Everything that matters is kept by the module, in its own SQLite file, where you stopped included. The app keeps only a
+theme, its own copy of where you stopped in a video, and a copy of what it last saw so it can open without a connection.
 
 ```mermaid
 flowchart LR
@@ -54,8 +54,7 @@ erDiagram
     board_games ||--o{ board_game_plays : "played on"
 ```
 
-The last three tables in the list arrived with CORA's `AddGamesAndResumePoints` migration, which is on CORA's `main`.
-Trove's screens for them are still under review (see [Kinds and the board](05-kinds-and-the-board.md#kinds-still-to-come)).
+The last three tables in the list arrived with CORA's `AddGamesAndResumePoints` migration.
 
 ### Migrations so far
 
@@ -68,11 +67,47 @@ one runs on the next deploy of the module.
 | Where | Key | What |
 | --- | --- | --- |
 | localStorage | `trove.theme` | The theme you picked; nothing means System, which follows the device |
-| localStorage | `trove.resume.<videoId>` | Seconds into a video, saved once past 5 seconds and removed when it ends |
+| localStorage | `trove.resume.<videoId>` | This browser's copy of a video's spot, as `{s, at}`: seconds, and when (an older plain number reads as no time) |
 | Cache Storage | `trove-shell-v2` | The app's files and the last answer to each API read |
 
-The video spot stays in that browser. Moving it into the module, so every device picks up where you stopped, is on
-`feat/steam-resume`.
+## Resume points
+
+Each account has one resume point per playthrough, article and book, in the module's `resume_points` table (CORA's
+ADR-150). `HttpResumeStore` reads and writes `api/resume/{kind}/{itemId}`, and `ResumeSpots` adds this device's label
+and the time, and turns a failed read into nothing so a page still opens.
+
+| Kind | Unit | Saved by |
+| --- | --- | --- |
+| Playthrough | Seconds | The player, every 15 seconds while a video plays and when you pause or leave the page |
+| Article | Percent | **Stopped at** and **Save spot** under the reader |
+| Book | Page, percent or audiobook time | **Where you are…** in a book's menu, while it's in progress |
+
+```mermaid
+sequenceDiagram
+    participant Player as player.js
+    participant Watch as Watch.razor
+    participant Mod as Trove module
+
+    Watch->>Mod: GET resume/Playthrough/{videoId}
+    Watch->>Player: this browser's own copy
+    Watch->>Watch: ResumeRules.Choose: the newer wins
+    alt this browser's copy is newer
+        Watch->>Mod: PUT it, so a save that failed earlier lands now
+    end
+    Watch->>Player: start at the chosen spot
+    loop while playing, and on pause or leaving
+        Player->>Watch: where it is
+        Watch->>Mod: PUT the spot
+    end
+```
+
+- **Newest wins.** `ResumeRules.Choose` takes whichever spot is newer. On a tie CORA's stands.
+- **Which device.** Each spot says what saved it: "desktop window" (the window's user agent), "phone" (a mobile user agent
+  or a narrow touch screen) or "browser". A spot from another kind of device says so, such as "from your phone".
+- **Finishing forgets it.** The module deletes a spot when its item moves into Done or is removed, and Undo puts it
+  back with its own time and device.
+- **Limits.** The same as the module's: at most two decimals, up to 200 days of seconds, 0 to 100 percent, and pages
+  from 1 to 100,000.
 
 ## Opening without CORA
 
