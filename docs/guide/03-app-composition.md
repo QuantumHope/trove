@@ -93,7 +93,8 @@ sequenceDiagram
 
 - **`CoraApiHandler`** (`Trove.App`) adds the two headers CORA needs, sends a lapsed sign-in to CORA's sign-in page,
   and turns 409 (module off) and 502 (module unreachable) into sentences. `CoraProblems` reads CORA's reason out of a
-  502's body.
+  502's body, and its `Plain()` turns .NET's "Response status code does not indicate success" into a sentence that keeps
+  the code, so a page never shows the raw message.
 - **`ConnectionHandler`** (`Trove.UI/Connection`) tells "CORA answered" from "nothing answered". It keeps
   `ConnectionStatus` current, which `OfflineBanner` shows under the header with a **Try again** button.
 
@@ -117,7 +118,8 @@ Each kind's page builds its own board, from a few shared parts in `Trove.UI/Boar
 - **Columns.** Backlog, Up next, In progress and Done side by side on a wide screen; Skipped joins them with **Show
   skipped**. On a phone the columns become tabs.
 - **Rows.** `PlaythroughRow`, `ArticleRow`, `BookRow` and `BoardGameRow` each show the item, its one next step (Up
-  next, Start, Mark done, Log play), a ✕ to skip, and a ⋯ menu for the rest.
+  next, Start, Mark done, Log play), a ✕ to skip while it sits in Backlog or Up next, and a ⋯ menu for the rest. On a
+  wide screen the actions sit on the right of the row; on a phone they shrink to a compact strip under it.
 - **`RowMenu`** is a real menu: arrow keys, Home and End move through it, Escape or a pick closes it and puts focus back
   on the ⋯ button (`menu.js`).
 - **`UndoToast`** shows a `Notice` for 8 seconds with **Undo**. A newer note isn't wiped by an older undo finishing.

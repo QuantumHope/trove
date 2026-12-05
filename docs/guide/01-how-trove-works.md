@@ -131,7 +131,6 @@ Every address is under `/trove/`.
 
 > **Under review, not on `main` yet:** a real Library front door and a goal for every kind (branch
 > `feat/library-goals`), movies and TV (`feat/movies-tv`), video games from Steam with resume points on every device
-> (`feat/steam-resume`; the module side is merged in CORA), and a polish pass across the screens (`feat/polish`). Until
-> they merge, the Library page's columns are placeholders and Movies and TV and Games are chips with no screen.
+> (`feat/steam-resume`; the module side is merged in CORA). Until they merge, the Library page's columns are placeholders and Movies and TV and Games are chips with no screen.
 
 Next: [Working with CORA](02-cora-integration.md).
