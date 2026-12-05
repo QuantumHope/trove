@@ -39,7 +39,13 @@ internal sealed class FakeResumeStore : IResumeStore
         return Task.FromResult(Find(kind, itemId));
     }
 
-    public Task<SaveResumeResult> SaveAsync(ResumeKind kind, string itemId, SaveResumeRequest request, CancellationToken cancellationToken = default)
+    /// <summary>When set, a save waits on it before CORA takes it, like a request still on its way.</summary>
+    public TaskCompletionSource? SaveGate { get; set; }
+
+    /// <summary>When set, a save throws it, such as an answer that can't be read.</summary>
+    public Exception? SaveError { get; set; }
+
+    public async Task<SaveResumeResult> SaveAsync(ResumeKind kind, string itemId, SaveResumeRequest request, CancellationToken cancellationToken = default)
     {
         Saves.Add((kind, itemId, request));
         if (SaveFailure is not null)
@@ -47,14 +53,24 @@ internal sealed class FakeResumeStore : IResumeStore
             throw new HttpRequestException(SaveFailure);
         }
 
+        if (SaveError is not null)
+        {
+            throw SaveError;
+        }
+
+        if (SaveGate is { } gate)
+        {
+            await gate.Task;
+        }
+
         if (Find(kind, itemId) is { } kept && kept.At > request.At)
         {
-            return Task.FromResult(new SaveResumeResult(false, kept));
+            return new SaveResumeResult(false, kept);
         }
 
         var point = new ResumePoint(kind, itemId, request.Unit, request.Value, request.At, request.Device);
         Put(point);
-        return Task.FromResult(new SaveResumeResult(true, point));
+        return new SaveResumeResult(true, point);
     }
 
     public Task DeleteAsync(ResumeKind kind, string itemId, CancellationToken cancellationToken = default)

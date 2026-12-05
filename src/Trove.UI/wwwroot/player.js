@@ -101,8 +101,9 @@ const reportEvery = 15000;
  * Builds the player inside `host` and starts it at `startAt` seconds, the spot the page offered. `dotnet` gets
  * OnPlaying(), OnEnded(), OnPlayerError(code) and OnPosition(seconds): every 15 seconds while playing, and on pause
  * and when the page is hidden, so CORA has the spot for the other devices. Returns a handle whose finish() forgets the
- * saved spot for good and stops the reports (carryOn() starts them again), and whose dispose() saves the position, unless the video finished, tears the player down and
- * answers the last position in seconds (-1 when finished), for the page to send once more.
+ * saved spot for good and stops the reports until carryOn(), however the player is paused or played meanwhile, and
+ * whose dispose() saves the position, unless the video was marked done or ended, tears the player down and answers the
+ * last position in seconds (-1 when it was marked done or ended), for the page to send once more.
  */
 export async function mount(host, videoId, startAt, dotnet) {
     await loadApi();
@@ -111,8 +112,12 @@ export async function mount(host, videoId, startAt, dotnet) {
     host.replaceChildren(target);
     let timer;
     let gone = false;
-    let finished = false;
+    // Two different stops: `markedDone` is finish(), the person marking the video done, which only carryOn() lifts;
+    // `ended` is the video playing to its end, which playing it again lifts.
+    let markedDone = false;
+    let ended = false;
     let started = false;
+    const quiet = () => markedDone || ended;
 
     const position = () => {
         try {
@@ -123,7 +128,7 @@ export async function mount(host, videoId, startAt, dotnet) {
     };
 
     const keep = () => {
-        if (gone || finished || !started) {
+        if (gone || quiet() || !started) {
             return;
         }
         const seconds = position();
@@ -161,17 +166,19 @@ export async function mount(host, videoId, startAt, dotnet) {
                 }
                 const s = window.YT.PlayerState;
                 if (e.data === s.PLAYING) {
-                    finished = false;
+                    ended = false;
                     started = true;
                     dotnet.invokeMethodAsync("OnPlaying").catch(() => { });
                     clearInterval(timer);
-                    timer = setInterval(keep, reportEvery);
+                    if (!markedDone) {
+                        timer = setInterval(keep, reportEvery);
+                    }
                 } else if (e.data === s.PAUSED) {
                     clearInterval(timer);
                     keep();
                 } else if (e.data === s.ENDED) {
                     clearInterval(timer);
-                    finished = true;
+                    ended = true;
                     forget(videoId);
                     dotnet.invokeMethodAsync("OnEnded").catch(() => { });
                 }
@@ -191,17 +198,17 @@ export async function mount(host, videoId, startAt, dotnet) {
 
     return {
         finish() {
-            finished = true;
+            markedDone = true;
             clearInterval(timer);
             forget(videoId);
         },
         // Undoes finish() when marking the video done didn't save: keeps the spot again and, if it's playing,
         // reports it again.
         carryOn() {
-            if (gone || !finished) {
+            if (gone || !markedDone) {
                 return;
             }
-            finished = false;
+            markedDone = false;
             keep();
             let playing = false;
             try {
@@ -218,7 +225,7 @@ export async function mount(host, videoId, startAt, dotnet) {
             stopListening();
             let last = -1;
             try {
-                if (!finished && started) {
+                if (!quiet() && started) {
                     last = Math.floor(position());
                     save(videoId, last);
                 }

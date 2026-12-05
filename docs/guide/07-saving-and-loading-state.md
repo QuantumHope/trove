@@ -67,7 +67,7 @@ one runs on the next deploy of the module.
 | Where | Key | What |
 | --- | --- | --- |
 | localStorage | `trove.theme` | The theme you picked; nothing means System, which follows the device |
-| localStorage | `trove.resume.<videoId>` | This browser's copy of a video's spot, as `{s, at}`: seconds, and when (an older plain number reads as no time) |
+| localStorage | `trove.resume.<videoId>` | This browser's copy of a video's spot, as `{s, at, saved}`: seconds, when (an older plain number reads as no time), and whether CORA took it |
 | Cache Storage | `trove-shell-v2` | The app's files and the last answer to each API read |
 
 ## Resume points
@@ -88,7 +88,7 @@ sequenceDiagram
     participant Watch as Watch.razor
     participant Mod as Trove module
 
-    Watch->>Mod: GET resume/Playthrough/{videoId}
+    Watch->>Mod: GET resume (the list, which has a saved copy offline)
     Watch->>Player: this browser's own copy
     Watch->>Watch: ResumeRules.Choose: the newer wins
     alt this browser's copy is newer
@@ -105,7 +105,13 @@ sequenceDiagram
 - **Which device.** Each spot says what saved it: "desktop window" (the window's user agent), "phone" (a mobile user agent
   or a narrow touch screen) or "browser". A spot from another kind of device says so, such as "from your phone".
 - **Finishing forgets it.** The module deletes a spot when its item moves into Done or is removed, and Undo puts it
-  back with its own time and device.
+  back with its own time and device. On the video page one save goes at a time, so reaching the end or marking the
+  video done waits for a save already on its way, and the player sends nothing more after either. A spot CORA took and
+  no longer has was cleared on purpose, so this browser's copy isn't sent back.
+- **Pages don't wait for spots.** A board, the Home shelves and the reader show as soon as their own answer comes, and
+  the spots fill in after. A spot that a move, edit or Undo changed meanwhile keeps the page's version (`SpotTable`).
+- **Undo checks first.** CORA can't delete a spot only if it's unchanged, so Undo on a book's spot reads CORA's first.
+  When another device saved a newer spot since, that one stays and the page says so.
 - **Limits.** The same as the module's: at most two decimals, up to 200 days of seconds, 0 to 100 percent, and pages
   from 1 to 100,000.
 

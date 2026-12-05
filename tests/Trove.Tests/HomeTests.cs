@@ -88,6 +88,20 @@ public sealed class HomeTests : BunitContext
         Assert.Contains("turned off in CORA", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
         Assert.NotNull(page.Find("[data-article=saved]"));
     }
+
+    [Fact]
+    public void The_shelves_show_before_the_spots_arrive()
+    {
+        resume.ListGate = new TaskCompletionSource();
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Book, "dune", Trove.Core.Resume.ResumeUnit.Page, 112, DateTimeOffset.UtcNow, "phone"));
+
+        var page = Render<Home>();
+
+        Assert.Contains("In progress · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
+
+        page.InvokeAsync(() => resume.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Contains("Page 112 · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal));
+    }
 }
 
 public sealed class StatusWordTests

@@ -61,6 +61,18 @@ public sealed class ResumeSpots(IResumeStore store, IJSRuntime js, TimeProvider 
         (await AllAsync()).GetValueOrDefault((kind, itemId));
 
     /// <summary>
+    /// One item's point as CORA has it now, or null when there's none. Unlike <see cref="GetAsync"/> it throws when it
+    /// can't be read, for an Undo that must not act on a guess.
+    /// </summary>
+    public async Task<ResumePoint?> CurrentAsync(ResumeKind kind, string itemId)
+    {
+        var all = await store.GetAllAsync();
+        return all.Points
+            .Where(p => p.Kind == kind && p.ItemId == itemId)
+            .Aggregate((ResumePoint?)null, (a, b) => ResumeRules.Newest(a, b));
+    }
+
+    /// <summary>
     /// Saves a spot taken now on this device. Throws as the store does, for a page that says why. An undo passes the
     /// spot's own time and device, so it comes back as it was.
     /// </summary>

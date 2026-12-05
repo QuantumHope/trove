@@ -194,8 +194,16 @@
     // Where you stopped in each thing, from CORA, so the shelf says the same on every device.
     private Dictionary<(ResumeKind Kind, string ItemId), ResumePoint> spots = [];
 
+    // Each shelf shows as soon as its own answer comes, and the spots fill in when theirs does, so one slow request
+    // holds up nothing else.
     protected override Task OnInitializedAsync() =>
-        Task.WhenAll(LoadSpotsAsync(), LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync(), LoadGamesAsync());
+        Task.WhenAll(Shown(LoadSpotsAsync()), Shown(LoadVideosAsync()), Shown(LoadArticlesAsync()), Shown(LoadBooksAsync()), Shown(LoadGamesAsync()));
+
+    private async Task Shown(Task loading)
+    {
+        await loading;
+        StateHasChanged();
+    }
 
     private bool spotsLoaded;
 

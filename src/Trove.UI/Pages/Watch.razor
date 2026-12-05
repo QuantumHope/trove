@@ -308,28 +308,53 @@
         moved = null;
         resumeSeconds = 0;
         StateHasChanged();
-        // The player forgot its own copy; the next open on any device starts from the top.
-        await Spots.TryDeleteAsync(ResumeKind.Playthrough, VideoId);
+        // The player forgot its own copy; the next open on any device starts from the top. A save already on its way
+        // goes first, so it can't land after the delete and bring the spot back.
+        await spotGate.WaitAsync();
+        try
+        {
+            if (ended)
+            {
+                await Spots.TryDeleteAsync(ResumeKind.Playthrough, VideoId);
+            }
+        }
+        finally
+        {
+            spotGate.Release();
+        }
     }
 
     /// <summary>Where the video is, from the player every 15 seconds and on pause or hide: kept in CORA for the other devices.</summary>
     [JSInvokable]
     public async Task OnPosition(int seconds)
     {
-        if (video is { State: not WatchState.Done } playing && !finishing && seconds > 5)
+        if (video is { State: not WatchState.Done } playing && !finishing && !ended && seconds > 5)
         {
             // A save that fails leaves the browser's own copy, which the next open sends.
-            await SaveSpotAsync(playing.VideoId, seconds);
+            await SaveSpotAsync(playing.VideoId, seconds, report: true);
         }
     }
 
+    // One spot save at a time, so the delete at the end and the move to Done wait for a save already on its way.
+    private readonly SemaphoreSlim spotGate = new(1, 1);
+
     // Saves the spot to CORA and, once CORA has it, marks this browser's copy as taken, so a copy left behind after the
     // video is finished elsewhere is never sent back. It imports the player script itself, since the page may be closing.
-    private async Task SaveSpotAsync(string videoId, int seconds, DateTimeOffset? at = null)
+    // A player report that waited its turn is dropped once the video ended or is being marked done.
+    private async Task SaveSpotAsync(string videoId, int seconds, DateTimeOffset? at = null, bool report = false)
     {
-        if (await Spots.TrySaveAsync(ResumeKind.Playthrough, videoId, ResumeUnit.Seconds, seconds, at) is not { Kept: true })
+        await spotGate.WaitAsync();
+        try
         {
-            return;
+            if ((report && (ended || finishing))
+                || await Spots.TrySaveAsync(ResumeKind.Playthrough, videoId, ResumeUnit.Seconds, seconds, at) is not { Kept: true })
+            {
+                return;
+            }
+        }
+        finally
+        {
+            spotGate.Release();
         }
 
         try
@@ -386,8 +411,11 @@
         try
         {
             // Stop the player first: a 15-second report sent while the move is on its way would save the spot again
-            // after CORA drops it. finish() also forgets this browser's copy and stops the save when the page closes.
+            // after CORA drops it, and wait for a save already on its way. finish() also forgets this browser's copy and
+            // stops the save when the page closes.
             await PlayerAsync(player, "finish");
+            await spotGate.WaitAsync();
+            spotGate.Release();
             if (await SaveAsync(() => Library.MoveAsync(video!.VideoId, new MoveRequest(WatchState.Done, stars, Today))))
             {
                 // CORA dropped its spot with the move to Done; this browser's copy goes too.

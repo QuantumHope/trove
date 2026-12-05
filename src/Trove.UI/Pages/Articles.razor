@@ -154,7 +154,7 @@ else
     private ArticleBoard? Board;
 
     // How far you got in each article, saved from the reader on any device.
-    private Dictionary<string, ResumePoint> spots = [];
+    private readonly SpotTable<string> spots = new();
 
     private IEnumerable<ReadState> VisibleColumns =>
         showIgnored || tab == ReadState.Ignored ? ReadStates.All : ReadStates.Columns;
@@ -173,11 +173,15 @@ else
         loadError = null;
         try
         {
+            var started = spots.StartRead();
             var reading = Spots.OfKindAsync(ResumeKind.Article);
             Board = await Library.GetBoardAsync();
-            spots = await reading;
             // An empty list opens with the add form, since adding is the only thing to do.
             showAdd = showAdd || Board.Articles.Count == 0;
+
+            // The list shows now; the spots fill in when they come, except where a move or Undo changed one meanwhile.
+            StateHasChanged();
+            spots.Apply(started, await reading);
         }
         catch (HttpRequestException ex)
         {

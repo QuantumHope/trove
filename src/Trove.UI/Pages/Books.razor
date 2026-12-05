@@ -238,7 +238,7 @@
     private Book? spotFor;
 
     // Where you are in each book, saved on any device.
-    private Dictionary<string, ResumePoint> spots = [];
+    private readonly SpotTable<string> spots = new();
     private readonly Dictionary<BookState, int> more = [];
 
     private BookBoard? Board;
@@ -256,9 +256,9 @@
         loadError = null;
         try
         {
+            var started = spots.StartRead();
             var reading = Spots.OfKindAsync(ResumeKind.Book);
             var board = await Library.GetBoardAsync();
-            spots = await reading;
             // With nothing in progress yet, open on whichever column has books so the board isn't blank.
             if (Board is null && !board.Books.Any(b => b.State == tab))
             {
@@ -266,6 +266,11 @@
             }
 
             Board = board;
+
+            // The board shows now; the spots fill in when they come, except where a move, edit or Undo changed one
+            // meanwhile.
+            StateHasChanged();
+            spots.Apply(started, await reading);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
@@ -530,7 +535,7 @@
             return;
         }
 
-        notice = new Notice($"{book.Title}: {label}", Undo: () => PutSpotBackAsync(book, before));
+        notice = new Notice($"{book.Title}: {label}", Undo: () => PutSpotBackAsync(book, kept, before));
     }
 
     private async Task ClearSpotAsync(Book book)
@@ -543,25 +548,35 @@
                 spots.Remove(book.Id);
             }, "That spot didn't clear."))
         {
-            notice = new Notice($"Cleared your spot in {book.Title}", Undo: () => PutSpotBackAsync(book, before));
+            notice = new Notice($"Cleared your spot in {book.Title}", Undo: () => PutSpotBackAsync(book, null, before));
         }
     }
 
-    // Back to the spot it had before, with its own time and device, or none.
-    private Task PutSpotBackAsync(Book book, ResumePoint? before) =>
+    // Back to the spot it had before, with its own time and device, or none. CORA can't delete a spot only if it's
+    // unchanged, so this reads first: when another device saved a spot after the one being undone, that newer one
+    // stays and shows, and nothing is deleted.
+    private Task PutSpotBackAsync(Book book, ResumePoint? undone, ResumePoint? before) =>
         SaveAsync(async () =>
         {
-            if (before is null)
+            var current = await Spots.CurrentAsync(ResumeKind.Book, book.Id);
+            if (current is not null && current != undone)
+            {
+                spots[book.Id] = current;
+                var from = ResumeFormat.From(current.Device, await Spots.DeviceAsync());
+                message = $"A newer spot was saved for {book.Title} meanwhile, so it stays: {ResumeFormat.Book(current.Unit, current.Value, book.Pages)}{(from is null ? "" : $" · {from}")}";
+                return;
+            }
+
+            if (current is not null)
             {
                 await Spots.DeleteAsync(ResumeKind.Book, book.Id);
                 spots.Remove(book.Id);
             }
-            else
+
+            if (before is not null)
             {
-                // The spot just saved is newer, so it goes first; then the old one is the only one. The card follows
-                // each step, so a save that fails after the delete shows no spot, as CORA has none.
-                await Spots.DeleteAsync(ResumeKind.Book, book.Id);
-                spots.Remove(book.Id);
+                // CORA has no spot now, so the old one is the only one. The card follows each step, so a save that
+                // fails after the delete shows no spot, as CORA has none.
                 spots[book.Id] = (await Spots.SaveAsync(before.Kind, before.ItemId, before.Unit, before.Value, before.At, before.Device)).Point;
             }
         }, "That spot didn't go back.");

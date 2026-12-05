@@ -633,4 +633,20 @@ public sealed class ArticleBoardTests : BunitContext
             return Task.CompletedTask;
         }
     }
+
+    [Fact]
+    public void The_list_shows_before_the_spots_arrive()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone"));
+
+        var page = Render<Articles>();
+
+        Assert.NotEmpty(page.FindAll("[data-article=reading]"));
+        Assert.Empty(page.FindAll("[data-article=reading] .trove-spot"));
+
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Equal("45% read", page.Find("[data-article=reading] .trove-spot").TextContent));
+    }
 }

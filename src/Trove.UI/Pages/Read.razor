@@ -4,6 +4,7 @@
 @inject NavigationManager Nav
 @inject TimeProvider Time
 @inject ResumeSpots Spots
+@using System.Text.Json
 
 @* One article, shown inside Trove when its site allows it. CORA reads the page's headers first (ADR-132 in CORA): a
    site that refuses frames gets a plain explanation and a new-tab button instead of a blank box. The page runs
@@ -159,8 +160,8 @@
             return;
         }
 
-        // The spot shows when it comes; the frame check and the move don't wait on it.
-        var spot = LoadSpotAsync();
+        // The spot shows when it comes; the reader, the frame check and the move don't wait on it.
+        _ = LoadSpotAsync();
 
         blockedReason = ReaderRules.WontFrame(article.Url, new Uri(Nav.BaseUri));
         if (blockedReason is null)
@@ -180,8 +181,6 @@
                 moved = from;
             }
         }
-
-        await spot;
     }
 
     private async Task LoadAsync()
@@ -199,12 +198,14 @@
         }
     }
 
-    // Where you stopped last time, from whichever device saved it.
+    // Where you stopped last time, from whichever device saved it. It comes after the reader shows, and stands only if
+    // the slider wasn't moved or saved meanwhile.
     private async Task LoadSpotAsync()
     {
         if (await Spots.GetAsync(ResumeKind.Article, Id) is { Unit: ResumeUnit.Percent } point && !spotTouched)
         {
             await ShowSpotAsync(point, "Last saved");
+            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -218,6 +219,7 @@
         }
 
         savingSpot = true;
+        spotTouched = true;
         spotStatus = null;
         try
         {
@@ -235,6 +237,11 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             spotStatus = $"That spot didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            // CORA answered, but not in a form this app reads: the spot may have saved, and saving again is harmless.
+            spotStatus = "That spot may have saved, but CORA's answer couldn't be read. Reloading the page may fix it.";
         }
         finally
         {

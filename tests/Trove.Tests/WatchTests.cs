@@ -284,4 +284,34 @@ public sealed class WatchTests : BunitContext
         Assert.Equal((ResumeKind.Playthrough, "a"), resume.Deletes.Single());
         Assert.Null(resume.Find(ResumeKind.Playthrough, "a"));
     }
+
+    [Fact]
+    public void The_end_waits_for_a_save_on_its_way_so_the_spot_stays_gone()
+    {
+        var page = Open();
+        page.Find(".trove-player-poster").Click();
+        resume.SaveGate = new TaskCompletionSource();
+
+        // A report is still on its way to CORA when the video reaches its end.
+        _ = page.InvokeAsync(() => page.Instance.OnPosition(1_234));
+        _ = page.InvokeAsync(() => page.Instance.OnEnded());
+        Assert.Empty(resume.Deletes);
+
+        page.InvokeAsync(() => resume.SaveGate.SetResult());
+
+        page.WaitForAssertion(() => Assert.Single(resume.Deletes));
+        Assert.Null(resume.Find(ResumeKind.Playthrough, "a"));
+    }
+
+    [Fact]
+    public void A_report_after_the_end_saves_nothing()
+    {
+        var page = Open();
+        page.Find(".trove-player-poster").Click();
+
+        page.InvokeAsync(() => page.Instance.OnEnded());
+        page.InvokeAsync(() => page.Instance.OnPosition(1_234));
+
+        Assert.Empty(resume.Saves);
+    }
 }

@@ -69,7 +69,7 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   spot newer than CORA's is pushed; the device label is "desktop window" (the TroveDesktop user agent), "phone" (a mobile
   user agent or a narrow touch screen) or "browser". `ResumeFormat` says them ("Page 112 of 380", "45% read",
   "4:12 in", "from your phone"). In `Trove.UI`, `ResumeSpots` adds this device's label and the clock and turns a failed
-  read into nothing. `player.js` still keeps a local copy per video in `localStorage` as `{s, at}` (an old plain number
+  read into nothing. `player.js` still keeps a local copy per video in `localStorage` as `{s, at, saved}` (an old plain number
   reads as `at` 0), reports the position to `Watch.razor` every 15 s while playing and on pause or page hide, and
   `Watch.razor` saves it to CORA. CORA's module deletes a spot when its item moves into Done or is removed; the pages
   drop it from view the same way and put it back on Undo with its own `At` and device.

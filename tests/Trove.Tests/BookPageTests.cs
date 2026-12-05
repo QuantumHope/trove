@@ -469,6 +469,71 @@ public sealed class BookBoardTests : BunitContext
         Assert.Equal(["library/books/import?from=goodreads", "library/books/import?from=audible"],
             page.FindAll(".trove-book-start a").Select(a => a.GetAttribute("href")));
     }
+
+    [Fact]
+    public void The_board_shows_before_the_spots_arrive()
+    {
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+
+        var page = Render<Books>();
+
+        Assert.NotEmpty(page.FindAll("[data-book=dune]"));
+        Assert.Empty(page.FindAll("[data-book=dune] .trove-spot"));
+
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Equal("Page 112", page.Find("[data-book=dune] .trove-spot").TextContent));
+    }
+
+    [Fact]
+    public void Undoing_a_first_spot_leaves_a_newer_one_saved_meanwhile_on_another_device()
+    {
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find("#spot-value").Input("150");
+        page.Find(".trove-spot-form").Submit();
+
+        var newer = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 200, new DateTimeOffset(2026, 12, 3, 18, 0, 0, TimeSpan.Zero), "phone");
+        spots.Put(newer);
+        page.Find(".trove-undo button").Click();
+
+        Assert.Empty(spots.Deletes);
+        Assert.Equal(newer, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 200", page.Find("[data-book=dune] .trove-spot").TextContent);
+        Assert.Equal("A newer spot was saved for Dune meanwhile, so it stays: Page 200 · from your phone", page.Find("[role=alert] span").TextContent);
+    }
+
+    [Fact]
+    public void Undoing_an_edit_puts_the_old_spot_back_when_nothing_newer_came()
+    {
+        var old = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone");
+        spots.Put(old);
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find("#spot-value").Input("150");
+        page.Find(".trove-spot-form").Submit();
+
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(old, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 112", page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
+
+    [Fact]
+    public void Undoing_a_clear_leaves_a_spot_saved_meanwhile_on_another_device()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find(".trove-spot-clear").Click();
+
+        var newer = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 200, new DateTimeOffset(2026, 12, 3, 18, 0, 0, TimeSpan.Zero), "phone");
+        spots.Put(newer);
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(newer, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 200", page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
 }
 
 public sealed class ImportBooksTests : BunitContext

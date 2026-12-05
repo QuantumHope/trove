@@ -213,6 +213,36 @@ public sealed class ReaderTests : BunitContext
             return Task.FromResult(new FrameCheck(url, Answer, Answer == Framing.Blocked ? "example.com doesn't let other apps show its pages in a frame." : null));
         }
     }
+
+    [Fact]
+    public void A_save_whose_answer_cant_be_read_says_it_may_have_saved()
+    {
+        spots.SaveError = new System.Text.Json.JsonException("Unexpected shape.");
+        var page = Open("saved");
+
+        page.Find("#spot-range").Input("60");
+        page.Find("form.trove-spot-control").Submit();
+
+        Assert.Equal("That spot may have saved, but CORA's answer couldn't be read. Reloading the page may fix it.",
+            page.Find(".trove-spot-status").TextContent);
+    }
+
+    [Fact]
+    public void A_spot_that_arrives_after_a_save_doesnt_move_the_slider_back()
+    {
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Article, "saved", ResumeUnit.Percent, 45, DateTimeOffset.UtcNow.AddHours(-2), "phone"));
+        var page = Open("saved");
+
+        // The reader is open while the spot is still on its way.
+        Assert.NotEmpty(page.FindAll("form.trove-spot-control"));
+        page.Find("#spot-range").Input("70");
+        page.Find("form.trove-spot-control").Submit();
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+
+        page.WaitForAssertion(() => Assert.Equal("Saved 70%", page.Find(".trove-spot-status").TextContent));
+        Assert.Equal("70", page.Find("#spot-range").GetAttribute("value"));
+    }
 }
 
 public sealed class ReaderRulesTests
