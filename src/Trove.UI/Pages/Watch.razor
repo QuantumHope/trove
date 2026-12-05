@@ -33,7 +33,7 @@
         }
         else
         {
-            <p class="trove-empty">Loading…</p>
+            <p class="trove-loading" role="status">Loading the video…</p>
         }
     }
     else
@@ -57,7 +57,7 @@
                         }
                         else
                         {
-                            @($"Play · {VideoFormat.Length(video.Duration)}")
+                            @(video.Duration > TimeSpan.Zero ? $"Play · {VideoFormat.Duration(video.Duration)}" : "Play")
                         }
                     </span>
                 </button>
@@ -239,7 +239,7 @@
         }
         catch (HttpRequestException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
     }
 
@@ -252,7 +252,10 @@
         }
 
         yield return VideoFormat.Ago(video.PublishedAt, Time.GetUtcNow());
-        yield return VideoFormat.Length(video.Duration);
+        if (video.Duration > TimeSpan.Zero)
+        {
+            yield return VideoFormat.Duration(video.Duration);
+        }
     }
 
     private async Task PlayAsync()
@@ -434,7 +437,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
         {
-            message = $"That change didn't save. {ex.Message}";
+            message = $"That change didn't save. {ex.Plain()}";
             return false;
         }
     }

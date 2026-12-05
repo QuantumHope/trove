@@ -127,17 +127,19 @@ else
                     }
                     else
                     {
-                        <button type="button" class="trove-button is-small trove-steam-add" disabled="@(adding == game.Id)" aria-label="@($"Add {game.Name} to the Backlog")"
+                        <button type="button" class="trove-button is-small trove-row-forward trove-steam-add" disabled="@(adding == game.Id)" aria-label="@($"Add {game.Name} to the Backlog")"
                                 @onclick="() => PutOnBoardAsync(game, VideoGameState.Backlog)">@(adding == game.Id ? "Adding…" : "Add")</button>
-                        <RowMenu Label="@($"More for {game.Name}")">
-                            <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.UpNext" @onclick="() => PutOnBoardAsync(game, VideoGameState.UpNext)">Add to Up next</button>
-                            <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.InProgress" @onclick="() => PutOnBoardAsync(game, VideoGameState.InProgress)">Add to In progress</button>
-                            @if (game.SteamStoreUrl is { } store)
-                            {
-                                <hr class="trove-menu-divider" />
-                                <a role="menuitem" class="trove-menu-item trove-external" href="@store" target="_blank" rel="noopener noreferrer">On Steam ↗</a>
-                            }
-                        </RowMenu>
+                        <span class="trove-row-icons">
+                            <RowMenu Label="@($"More for {game.Name}")">
+                                <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.UpNext" @onclick="() => PutOnBoardAsync(game, VideoGameState.UpNext)">Add to Up next</button>
+                                <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.InProgress" @onclick="() => PutOnBoardAsync(game, VideoGameState.InProgress)">Add to In progress</button>
+                                @if (game.SteamStoreUrl is { } store)
+                                {
+                                    <hr class="trove-menu-divider" />
+                                    <a role="menuitem" class="trove-menu-item trove-external" href="@store" target="_blank" rel="noopener noreferrer">On Steam ↗</a>
+                                }
+                            </RowMenu>
+                        </span>
                     }
                 </div>
             </li>

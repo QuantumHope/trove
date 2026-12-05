@@ -131,7 +131,7 @@ Every address is under `/trove/`.
 | `/trove/desktop/change-cora-address` | Caught by the desktop window; a plain browser shows a note |
 
 > **Under review, not on `main` yet:** a real Library front door and a goal for every kind (branch
-> `feat/library-goals`), movies and TV (`feat/movies-tv`), and a polish pass across the screens (`feat/polish`). Until
-> they merge, the Library page's columns are placeholders and Movies and TV is a chip with no screen.
+> `feat/library-goals`) and movies and TV (`feat/movies-tv`). Until they merge, the Library page's columns are
+> placeholders and Movies and TV is a chip with no screen.
 
 Next: [Working with CORA](02-cora-integration.md).

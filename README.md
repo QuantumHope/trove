@@ -71,6 +71,14 @@ CORA brings in every game you own with its playtime. They wait on the **Steam sh
 says so. Games not on Steam are typed in with **+ Add**, owned or wished for. Steam's own header art shows on each card,
 with the game's initials when there's none. Disconnecting keeps the games already on your board.
 
+![Games board](docs/screenshots/games.png)
+![Games board in the Light theme](docs/screenshots/games-light.png)
+![Games board in the WOPR theme](docs/screenshots/games-wopr.png)
+![The Steam shelf](docs/screenshots/steam-shelf.png)
+![Steam in Settings](docs/screenshots/settings-steam.png)
+![Games on a phone](docs/screenshots/games-phone.png)
+![The Steam shelf on a phone](docs/screenshots/steam-shelf-phone.png)
+
 **Picking up where you left off.** Trove keeps one spot per video, article and book in CORA, so any device carries on
 from the newest one. The player saves your place every 15 seconds while a video plays, and when you pause or leave,
 then offers **Pick up at 1:02:10 · from your phone** next time. Under an article, **Stopped at** and **Save spot**

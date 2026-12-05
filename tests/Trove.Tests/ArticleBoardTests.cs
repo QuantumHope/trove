@@ -292,6 +292,17 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
+    public void When_cora_is_away_for_both_feeds_and_knowledge_one_note_says_so()
+    {
+        library.Feeds = new FeedSyncStatus(Connected: true, LastSyncedAt: Added, Error: "CORA couldn't be reached for new feed posts.");
+        library.KnowledgeError = "CORA couldn't be reached to say which articles it has read.";
+        var page = Render<Articles>();
+
+        Assert.Single(page.FindAll(".trove-banner"));
+        Assert.Contains("CORA couldn't be reached just now", page.Find(".trove-cora-away").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_healthy_feed_copy_shows_no_banner_and_links_to_feeds_in_cora()
     {
         library.Feeds = new FeedSyncStatus(Connected: true, LastSyncedAt: Added, Error: null);
@@ -374,28 +385,25 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
-    public void Each_menu_leads_with_the_next_step()
+    public void Each_row_leads_with_the_next_step_outside_its_menu()
     {
         var page = Render<Articles>();
 
-        Menu(page, "saved");
         var start = page.Find("[data-article=saved] .trove-article-forward");
         Assert.Equal("Start reading", start.TextContent.Trim());
         Assert.Equal("library/articles/read/saved", start.GetAttribute("href"));
-        Menu(page, "saved");
+        Assert.Null(start.Closest(".trove-menu"));
 
-        Menu(page, "feed");
         page.Find("[data-article=feed] .trove-article-forward").Click();
         Assert.Equal(("feed", ReadState.ReadNext), (library.Moves.Last().Id, library.Moves.Last().Request.State));
     }
 
     [Fact]
-    public void A_new_feed_post_can_be_skipped_from_its_menu()
+    public void A_new_feed_post_can_be_skipped_with_its_skip_button()
     {
         var page = Render<Articles>();
 
-        Menu(page, "feed");
-        page.Find("[data-article=feed] .trove-article-ignore").Click();
+        page.Find("[data-article=feed] .trove-article-skip").Click();
 
         Assert.Equal(("feed", ReadState.Ignored), (library.Moves.Last().Id, library.Moves.Last().Request.State));
         Assert.Contains("Skipped From a feed", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);

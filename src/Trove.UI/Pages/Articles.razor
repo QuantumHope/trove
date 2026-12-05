@@ -18,7 +18,7 @@
     }
     else
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading your reading list…</p>
     }
     return;
 }
@@ -64,20 +64,31 @@
 </form>
 }
 
-@if (Board.Feeds is { Error: { } feedError })
+@if (Board.Feeds is { Error: { } feedError } && Board.KnowledgeError is { } knowledgeError && CoraWasAway(feedError, knowledgeError))
 {
-    <div class="trove-banner is-error" role="alert">
-        <span>New feed posts didn't come through. @feedError</span>
-        <a class="trove-button" href="@CoraLinks.Feeds">Open feeds in CORA</a>
+    @* Both say CORA couldn't be reached: one cause, so one note, with one way to try again. *@
+    <div class="trove-banner is-warning trove-cora-away" role="status">
+        <span>CORA couldn't be reached just now, so new feed posts and which articles are in CORA show once it answers.</span>
+        <button type="button" class="trove-button is-small" @onclick="LoadAsync">Try again</button>
     </div>
 }
-
-@if (Board.KnowledgeError is { } knowledgeError)
+else
 {
-    <div class="trove-banner" role="status">
-        <span>Couldn't check which articles are in CORA. @knowledgeError</span>
-        <button type="button" class="trove-button" @onclick="LoadAsync">Check again</button>
-    </div>
+    @if (Board.Feeds is { Error: { } feedProblem })
+    {
+        <div class="trove-banner is-warning" role="alert">
+            <span>New feed posts didn't come through. @CoraProblems.PlainText(feedProblem)</span>
+            <a class="trove-button is-small" href="@CoraLinks.Feeds">Open feeds in CORA</a>
+        </div>
+    }
+
+    @if (Board.KnowledgeError is { } knowledgeProblem)
+    {
+        <div class="trove-banner is-warning" role="status">
+            <span>Couldn't check which articles are in CORA. @CoraProblems.PlainText(knowledgeProblem)</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadAsync">Check again</button>
+        </div>
+    }
 }
 
 @if (message is not null)
@@ -120,6 +131,11 @@
 <UndoToast Notice="notice" OnClosed="() => notice = null" />
 
 @code {
+    // The module words both of these "CORA couldn't be reached …" when CORA didn't answer it.
+    private static bool CoraWasAway(string feedError, string knowledgeError) =>
+        feedError.StartsWith("CORA couldn't be reached", StringComparison.Ordinal)
+        && knowledgeError.StartsWith("CORA couldn't be reached", StringComparison.Ordinal);
+
     private bool showIgnored;
     private bool showAdd;
     private bool focusUrl;
@@ -165,11 +181,11 @@
         }
         catch (HttpRequestException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
         catch (InvalidOperationException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -229,11 +245,11 @@
         }
         catch (ArgumentException ex)
         {
-            Show(ex.Message, isError: true);
+            Show(ex.Plain(), isError: true);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            Show($"That link didn't save. {ex.Message}", isError: true);
+            Show($"That link didn't save. {ex.Plain()}", isError: true);
         }
         catch (JsonException)
         {
@@ -328,7 +344,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
         {
-            Show(ex.Message, isError: true);
+            Show(ex.Plain(), isError: true);
         }
         catch (JsonException)
         {
@@ -394,7 +410,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
-            Show($"That change didn't save. {ex.Message}", isError: true);
+            Show($"That change didn't save. {ex.Plain()}", isError: true);
         }
         catch (JsonException)
         {

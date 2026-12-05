@@ -69,7 +69,8 @@ A new kind uses the words themselves, as board games do.
 - A move with `KeepReads` changes no reads. Undo, and putting a removed book back (`BookRestore`), use it, so a book in
   Done with no finish day comes back without one.
 - **Goals** holds one books goal a year, from 1 to 1,000. Any format counts, and a book finished twice in one year counts
-  once. `GoalPace` works out the even pace for the day and how far ahead or behind you are.
+  once. `GoalPace` works out the even pace for the day and how far ahead or behind you are. The page leads with what's
+  left and the weekly pace that gets there ("12 books to go, about 1 a week"); ahead or behind is a quiet note under it.
 
 ### Board games
 
