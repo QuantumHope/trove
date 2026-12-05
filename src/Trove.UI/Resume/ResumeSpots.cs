@@ -32,14 +32,14 @@ public sealed class ResumeSpots(IResumeStore store, IJSRuntime js, TimeProvider 
         return device;
     }
 
-    /// <summary>Every point of one kind, by item id; empty when they couldn't be read.</summary>
-    public async Task<Dictionary<string, ResumePoint>> OfKindAsync(ResumeKind kind)
+    /// <summary>Every point, by kind and item id; empty when they couldn't be read.</summary>
+    public async Task<Dictionary<(ResumeKind Kind, string ItemId), ResumePoint>> AllAsync()
     {
         try
         {
             var all = await store.GetAllAsync();
-            return all.Points.Where(p => p.Kind == kind)
-                .GroupBy(p => p.ItemId)
+            return all.Points
+                .GroupBy(p => (p.Kind, p.ItemId))
                 .ToDictionary(g => g.Key, g => g.Aggregate((a, b) => ResumeRules.Newest(a, b)!));
         }
         catch (Exception ex) when (IsReadFailure(ex))
@@ -47,6 +47,10 @@ public sealed class ResumeSpots(IResumeStore store, IJSRuntime js, TimeProvider 
             return [];
         }
     }
+
+    /// <summary>Every point of one kind, by item id; empty when they couldn't be read.</summary>
+    public async Task<Dictionary<string, ResumePoint>> OfKindAsync(ResumeKind kind) =>
+        (await AllAsync()).Where(p => p.Key.Kind == kind).ToDictionary(p => p.Key.ItemId, p => p.Value);
 
     /// <summary>One item's point, or null when there's none or it couldn't be read.</summary>
     public async Task<ResumePoint?> GetAsync(ResumeKind kind, string itemId)

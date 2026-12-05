@@ -3,6 +3,7 @@
 @inject IPlaythroughLibrary Library
 @inject IJSRuntime JS
 @inject TimeProvider Time
+@inject ResumeSpots Spots
 
 @* One video, played inside Trove. YouTube's player loads only when Play is pressed; if the uploader doesn't allow
    playing outside YouTube, the stage says so and offers YouTube itself. Pressing play moves the video to In
@@ -45,7 +46,20 @@
                     <span class="trove-player-play" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
                     </span>
-                    <span class="trove-player-hint">@(resumeSeconds > 0 ? $"Pick up at {Clock(resumeSeconds)}" : $"Play · {VideoFormat.Length(video.Duration)}")</span>
+                    <span class="trove-player-hint">
+                        @if (resumeSeconds > 0)
+                        {
+                            @($"Pick up at {Clock(resumeSeconds)}")
+                            @if (resumeFrom is { } fromDevice)
+                            {
+                                <span class="trove-player-from"> · @fromDevice</span>
+                            }
+                        }
+                        else
+                        {
+                            @($"Play · {VideoFormat.Length(video.Duration)}")
+                        }
+                    </span>
                 </button>
             }
             else if (stage == PlayerStage.Unavailable)
@@ -125,6 +139,10 @@
     private string? message;
     private PlayerStage stage;
     private int resumeSeconds;
+    // "from your phone", when the spot came from another kind of device.
+    private string? resumeFrom;
+    private ResumePoint? serverPoint;
+    private bool resumeRead;
     private bool rating;
     private bool ended;
     private WatchState? moved;
@@ -147,21 +165,44 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (video is not null && module is null)
+        if (video is not null && !resumeRead)
         {
-            try
-            {
-                module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
-                var saved = await module.InvokeAsync<int>("resumeAt", video.VideoId);
-                if (saved > 0 && saved < video.Duration.TotalSeconds - 30)
-                {
-                    resumeSeconds = saved;
-                    StateHasChanged();
-                }
-            }
-            catch (JSException)
-            {
-            }
+            resumeRead = true;
+            await ReadResumeAsync(video);
+        }
+    }
+
+    // Newest wins between CORA's spot and this browser's own. A newer one here (a save that didn't reach CORA) goes to
+    // CORA now. A spot in the last half minute starts the video from the top.
+    private async Task ReadResumeAsync(Playthrough shown)
+    {
+        LocalSpot? local = null;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
+            local = (await module.InvokeAsync<BrowserSpot?>("localPoint", shown.VideoId))?.ToLocal();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or NullReferenceException)
+        {
+            // No saved spot in this browser; CORA's may still be there.
+        }
+
+        if (shown.State == WatchState.Done || ResumeRules.Choose(serverPoint, local) is not { } choice)
+        {
+            return;
+        }
+
+        if (choice.PushLocal)
+        {
+            _ = Spots.TrySaveAsync(ResumeKind.Playthrough, shown.VideoId, ResumeUnit.Seconds, choice.Value, choice.At);
+        }
+
+        var seconds = (int)choice.Value;
+        if (seconds > 0 && seconds < shown.Duration.TotalSeconds - 30)
+        {
+            resumeSeconds = seconds;
+            resumeFrom = choice.FromServer ? ResumeFormat.From(choice.Device, await Spots.DeviceAsync()) : null;
+            StateHasChanged();
         }
     }
 
@@ -170,7 +211,9 @@
         loadError = null;
         try
         {
+            var point = Spots.GetAsync(ResumeKind.Playthrough, VideoId);
             var board = await Library.GetBoardAsync();
+            serverPoint = await point;
             video = board.Videos.FirstOrDefault(v => v.VideoId == VideoId);
             missing = video is null;
             if (video is not null)
@@ -240,12 +283,25 @@
     }
 
     [JSInvokable]
-    public Task OnEnded()
+    public async Task OnEnded()
     {
         ended = true;
         moved = null;
+        resumeSeconds = 0;
         StateHasChanged();
-        return Task.CompletedTask;
+        // The player forgot its own copy; the next open on any device starts from the top.
+        await Spots.TryDeleteAsync(ResumeKind.Playthrough, VideoId);
+    }
+
+    /// <summary>Where the video is, from the player every 15 seconds and on pause or hide: kept in CORA for the other devices.</summary>
+    [JSInvokable]
+    public async Task OnPosition(int seconds)
+    {
+        if (video is { State: not WatchState.Done } playing && seconds > 5)
+        {
+            // A save that fails leaves the browser's own copy, which the next open sends.
+            await Spots.TrySaveAsync(ResumeKind.Playthrough, playing.VideoId, ResumeUnit.Seconds, seconds);
+        }
     }
 
     [JSInvokable]
@@ -289,6 +345,8 @@
         moved = null;
         if (await SaveAsync(() => Library.MoveAsync(video!.VideoId, new MoveRequest(WatchState.Done, stars, Today))))
         {
+            // CORA drops its spot when the video moves to Done; this browser's copy goes too.
+            resumeSeconds = 0;
             try
             {
                 // The player's own finish() also stops it saving the spot again when the page closes.
@@ -331,7 +389,12 @@
         disposed = true;
         if (player is not null)
         {
-            await TearDownAsync(player);
+            var last = await TearDownAsync(player);
+            if (last > 5 && video is { State: not WatchState.Done } closing)
+            {
+                // The page is closing: send the last spot without holding it up.
+                _ = Spots.TrySaveAsync(ResumeKind.Playthrough, closing.VideoId, ResumeUnit.Seconds, last);
+            }
         }
 
         if (module is not null)
@@ -348,11 +411,13 @@
         self?.Dispose();
     }
 
-    private static async Task TearDownAsync(IJSObjectReference handle)
+    // Answers the player's last position in seconds, or -1 when it finished or couldn't say.
+    private static async Task<int> TearDownAsync(IJSObjectReference handle)
     {
+        var last = -1;
         try
         {
-            await handle.InvokeVoidAsync("dispose");
+            last = await handle.InvokeAsync<int>("dispose");
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException)
         {
@@ -365,5 +430,7 @@
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException)
         {
         }
+
+        return last;
     }
 }

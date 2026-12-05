@@ -12,6 +12,7 @@ public sealed class HomeTests : BunitContext
     private readonly ArticleBoardTests.FakeLibrary articles = new();
     private readonly FakeBookLibrary books = new();
     private readonly FakeGameLibrary games = new();
+    private readonly FakeResumeStore resume;
 
     public HomeTests()
     {
@@ -20,6 +21,8 @@ public sealed class HomeTests : BunitContext
         Services.AddSingleton<IArticleLibrary>(articles);
         Services.AddSingleton<IBookLibrary>(books);
         Services.AddSingleton<Trove.Core.Games.IGameLibrary>(games);
+        Services.AddSingleton(TimeProvider.System);
+        resume = Services.AddFakeResume();
     }
 
     [Fact]
@@ -51,6 +54,18 @@ public sealed class HomeTests : BunitContext
         // Books: the one in progress first, then the one up next; finished and new ones stay off the shelf.
         Assert.Equal(["dune", "kings"], page.FindAll("a[data-book]").Select(a => a.GetAttribute("data-book")));
         Assert.Contains("In progress · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_shelves_say_where_you_stopped_from_cora()
+    {
+        videos.Start("a", WatchState.InProgress, null);
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Playthrough, "a", Trove.Core.Resume.ResumeUnit.Seconds, 3_730, DateTimeOffset.UtcNow, "phone"));
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Book, "dune", Trove.Core.Resume.ResumeUnit.Page, 112, DateTimeOffset.UtcNow, "phone"));
+        var page = Render<Home>();
+
+        page.WaitForAssertion(() => Assert.Contains("Resume at 1:02:10", page.Find("[data-video=a]").TextContent, StringComparison.Ordinal));
+        Assert.Contains("Page 112 · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]

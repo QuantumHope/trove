@@ -5,6 +5,7 @@
 @inject IBookLibrary BookLibrary
 @inject IGameLibrary GameLibrary
 @inject IJSRuntime JS
+@inject ResumeSpots Spots
 @using System.Text.Json
 
 @* Home is a shelf per kind of thing, each holding what's in progress and then what's up next, so tonight's pick is one
@@ -89,7 +90,7 @@
                     <a class="trove-shelf-item is-article" href="@("library/articles/read/" + Uri.EscapeDataString(article.Id))" data-article="@article.Id">
                         <span class="trove-shelf-site">@article.Site</span>
                         <span class="trove-shelf-title">@article.Title</span>
-                        <span class="trove-shelf-meta">@article.State.Label()</span>
+                        <span class="trove-shelf-meta">@ArticleLine(article)</span>
                     </a>
                 </li>
             }
@@ -126,7 +127,7 @@
                     <a class="trove-shelf-item is-book" href="library/books" data-book="@book.Id">
                         <BookCover CoverId="book.CoverId" Title="@book.Title" />
                         <span class="trove-shelf-title">@book.Title</span>
-                        <span class="trove-shelf-meta">@(book.State == BookState.Reading ? "In progress" : "Up next")@(book.AuthorLine.Length > 0 ? $" · {book.AuthorLine}" : "")</span>
+                        <span class="trove-shelf-meta">@BookLine(book)</span>
                     </a>
                 </li>
             }
@@ -190,7 +191,34 @@
     private List<VideoGame>? games;
     private string? gameError;
 
-    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync(), LoadGamesAsync());
+    // Where you stopped in each thing, from CORA, so the shelf says the same on every device.
+    private Dictionary<(ResumeKind Kind, string ItemId), ResumePoint> spots = [];
+
+    protected override Task OnInitializedAsync() =>
+        Task.WhenAll(LoadSpotsAsync(), LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync(), LoadGamesAsync());
+
+    private bool spotsLoaded;
+
+    private async Task LoadSpotsAsync()
+    {
+        spots = await Spots.AllAsync();
+        spotsLoaded = true;
+    }
+
+    private ResumePoint? Spot(ResumeKind kind, string id) => spots.GetValueOrDefault((kind, id));
+
+    private string ArticleLine(Article article) =>
+        article.State == ReadState.Reading && Spot(ResumeKind.Article, article.Id) is { Unit: ResumeUnit.Percent } spot
+            ? $"In progress · {ResumeFormat.Article(spot.Value)}"
+            : article.State.Label();
+
+    private string BookLine(Book book)
+    {
+        var where = book.State == BookState.Reading
+            ? Spot(ResumeKind.Book, book.Id) is { } spot ? ResumeFormat.Book(spot.Unit, spot.Value, book.Pages) : "In progress"
+            : "Up next";
+        return book.AuthorLine.Length > 0 ? $"{where} · {book.AuthorLine}" : where;
+    }
 
     private async Task LoadGamesAsync()
     {
@@ -282,29 +310,36 @@
         where TState : struct, Enum =>
         [.. items.Where(i => state(i).Equals(first)), .. items.Where(i => state(i).Equals(second))];
 
-    // Where each video in progress was left, which the player keeps in this browser.
+    // Where each video in progress was left: CORA's spot, or this browser's own when it's newer (or CORA's couldn't be
+    // read), newest wins as on the video's page.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!readResume || videos is null)
+        if (!readResume || videos is null || !spotsLoaded)
         {
             return;
         }
 
         readResume = false;
-        try
+        foreach (var video in videos.Where(v => v.State == WatchState.InProgress))
         {
-            player ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
-            foreach (var video in videos.Where(v => v.State == WatchState.InProgress))
+            LocalSpot? local = null;
+            try
             {
-                resume[video.VideoId] = await player.InvokeAsync<int>("resumeAt", video.VideoId);
+                player ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
+                local = (await player.InvokeAsync<BrowserSpot?>("localPoint", video.VideoId))?.ToLocal();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or NullReferenceException)
+            {
+                // Without this browser's copy, CORA's spot still shows.
             }
 
-            StateHasChanged();
+            if (ResumeRules.Choose(Spot(ResumeKind.Playthrough, video.VideoId), local) is { } choice)
+            {
+                resume[video.VideoId] = (int)choice.Value;
+            }
         }
-        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
-        {
-            // Without the saved point the shelf still shows the video; only the resume time is missing.
-        }
+
+        StateHasChanged();
     }
 
     private int? Progress(Playthrough video) =>

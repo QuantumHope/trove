@@ -1,6 +1,7 @@
 // YouTube's player, loaded only when someone presses Play (ADR-132 in CORA). It runs on youtube-nocookie.com, so
 // YouTube sets no tracking cookie until the video plays. Trove tells .NET when the video starts, ends or can't play,
-// and keeps a resume point in this browser so a long playthrough picks up where it stopped.
+// and keeps a resume point in this browser and, through .NET, in CORA, so a long playthrough picks up where it
+// stopped on any device.
 
 let apiReady;
 
@@ -34,23 +35,38 @@ function loadApi() {
 
 const key = id => `trove.resume.${id}`;
 
-/** Seconds saved for this video, or 0. */
-export function resumeAt(videoId) {
+/**
+ * The spot this browser kept for a video, as { seconds, at } with `at` in milliseconds since 1970, or null. A spot
+ * saved before spots had a time (a plain number) comes back with at = 0, so any spot CORA has wins over it.
+ */
+export function localPoint(videoId) {
     try {
-        const saved = Number(localStorage.getItem(key(videoId)));
-        return Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : 0;
+        const raw = localStorage.getItem(key(videoId));
+        if (raw === null) {
+            return null;
+        }
+        let seconds;
+        let at = 0;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed === "number") {
+            seconds = parsed;
+        } else if (parsed && typeof parsed === "object") {
+            seconds = Number(parsed.s);
+            at = Number(parsed.at) || 0;
+        }
+        return Number.isFinite(seconds) && seconds > 0 ? { seconds: Math.floor(seconds), at } : null;
     } catch {
-        return 0;
+        return null;
     }
 }
 
 function save(videoId, seconds) {
     try {
         if (seconds > 5) {
-            localStorage.setItem(key(videoId), String(Math.floor(seconds)));
+            localStorage.setItem(key(videoId), JSON.stringify({ s: Math.floor(seconds), at: Date.now() }));
         }
     } catch {
-        // Private windows can refuse storage; resuming is a nicety.
+        // Private windows can refuse storage; CORA keeps the spot too.
     }
 }
 
@@ -61,10 +77,15 @@ export function forget(videoId) {
     }
 }
 
+// How often a playing video tells .NET where it is, which saves the spot to CORA.
+const reportEvery = 15000;
+
 /**
  * Builds the player inside `host` and starts it at `startAt` seconds, the spot the page offered. `dotnet` gets
- * OnPlaying(), OnEnded() and OnPlayerError(code). Returns a handle whose finish() forgets the saved spot for good
- * and whose dispose() saves the position, unless the video finished, and tears the player down.
+ * OnPlaying(), OnEnded(), OnPlayerError(code) and OnPosition(seconds): every 15 seconds while playing, and on pause
+ * and when the page is hidden, so CORA has the spot for the other devices. Returns a handle whose finish() forgets the
+ * saved spot for good and whose dispose() saves the position, unless the video finished, tears the player down and
+ * answers the last position in seconds (-1 when finished), for the page to send once more.
  */
 export async function mount(host, videoId, startAt, dotnet) {
     await loadApi();
@@ -74,6 +95,35 @@ export async function mount(host, videoId, startAt, dotnet) {
     let timer;
     let gone = false;
     let finished = false;
+    let started = false;
+
+    const position = () => {
+        try {
+            return player && player.getCurrentTime ? player.getCurrentTime() : 0;
+        } catch {
+            return 0;
+        }
+    };
+
+    const keep = () => {
+        if (gone || finished || !started) {
+            return;
+        }
+        const seconds = position();
+        save(videoId, seconds);
+        if (seconds > 5) {
+            dotnet.invokeMethodAsync("OnPosition", Math.floor(seconds)).catch(() => { });
+        }
+    };
+
+    // A phone puts the tab away without closing it: keep the spot when the page is hidden.
+    const onHide = () => {
+        if (document.visibilityState === "hidden") {
+            keep();
+        }
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", keep);
 
     const player = new window.YT.Player(target, {
         host: "https://www.youtube-nocookie.com",
@@ -95,12 +145,13 @@ export async function mount(host, videoId, startAt, dotnet) {
                 const s = window.YT.PlayerState;
                 if (e.data === s.PLAYING) {
                     finished = false;
+                    started = true;
                     dotnet.invokeMethodAsync("OnPlaying");
                     clearInterval(timer);
-                    timer = setInterval(() => save(videoId, player.getCurrentTime()), 10000);
+                    timer = setInterval(keep, reportEvery);
                 } else if (e.data === s.PAUSED) {
                     clearInterval(timer);
-                    save(videoId, player.getCurrentTime());
+                    keep();
                 } else if (e.data === s.ENDED) {
                     clearInterval(timer);
                     finished = true;
@@ -116,6 +167,11 @@ export async function mount(host, videoId, startAt, dotnet) {
         },
     });
 
+    const stopListening = () => {
+        document.removeEventListener("visibilitychange", onHide);
+        window.removeEventListener("pagehide", keep);
+    };
+
     return {
         finish() {
             finished = true;
@@ -123,15 +179,22 @@ export async function mount(host, videoId, startAt, dotnet) {
             forget(videoId);
         },
         dispose() {
-            gone = true;
             clearInterval(timer);
+            stopListening();
+            let last = -1;
             try {
-                if (!finished && player.getCurrentTime) {
-                    save(videoId, player.getCurrentTime());
+                if (!finished && started) {
+                    last = Math.floor(position());
+                    save(videoId, last);
                 }
+            } catch {
+            }
+            gone = true;
+            try {
                 player.destroy();
             } catch {
             }
+            return last;
         },
     };
 }
