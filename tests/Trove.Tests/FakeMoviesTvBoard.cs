@@ -67,9 +67,18 @@ internal sealed class FakeMoviesTvBoard : IMoviesTvBoard
 
     public Task<Movie> GetMovieAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(FindMovie(id));
 
+    /// <summary>When set, the next movie search waits for this answer, as a slow Wikidata would.</summary>
+    public TaskCompletionSource<MovieLookup>? PendingMovieLookup { get; set; }
+
     public Task<MovieLookup> LookUpMoviesAsync(string query, CancellationToken cancellationToken = default)
     {
         MovieLookups.Add(query);
+        if (PendingMovieLookup is { } pending)
+        {
+            PendingMovieLookup = null;
+            return pending.Task;
+        }
+
         if (LookupError is not null)
         {
             return Task.FromResult(new MovieLookup([], LookupError));
@@ -156,7 +165,9 @@ internal sealed class FakeMoviesTvBoard : IMoviesTvBoard
         List<Episode> list = request.TvmazeId == 44933 ? [.. Season(1, 9, new DateOnly(2022, 2, 18)), .. Season(2, 10, new DateOnly(2025, 1, 17))]
             : request.TvmazeId is not null ? [.. Season(1, 6, new DateOnly(2022, 3, 1))]
             : [];
-        var show = new Show(id, request.Title!, request.Year, request.Network, request.TvmazeId is null ? null : "Running", request.ImageUrl,
+        // As in the module, TVmaze's details win over the ones sent when the show is read from TVmaze.
+        var (title, network) = request.TvmazeId == 44933 ? ("Severance", "Apple TV+") : (request.Title!, request.Network);
+        var show = new Show(id, title, request.Year, network, request.TvmazeId is null ? null : "Running", request.ImageUrl,
             request.TvmazeId, request.TvmazeId is { } t ? $"https://www.tvmaze.com/shows/{t}" : null, request.Owned, ScreenState.Backlog, null, null, null, 0, 0,
             DateTimeOffset.UtcNow, request.TvmazeId is null ? null : DateTimeOffset.UtcNow);
         AddShow(show, list);

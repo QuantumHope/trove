@@ -169,7 +169,31 @@
 
     private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
 
-    protected override Task OnParametersSetAsync() => LoadAsync();
+    // The page can be reused for another movie: what was open for the last one (its form, the rating dialog, its
+    // Undo) goes, unless the new id is the one a put-back just moved to, whose notice carries over.
+    private string? shownId;
+    private string? arrivingAt;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Id != shownId)
+        {
+            var carried = Id == arrivingAt;
+            shownId = Id;
+            arrivingAt = null;
+            editing = null;
+            editError = null;
+            askingRating = false;
+            if (!carried)
+            {
+                movie = null;
+                notice = null;
+                message = null;
+            }
+        }
+
+        return LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -335,6 +359,7 @@
 
                 if (back.Id != Id)
                 {
+                    arrivingAt = back.Id;
                     Navigation.NavigateTo("library/movies/" + Uri.EscapeDataString(back.Id), replace: true);
                 }
             }

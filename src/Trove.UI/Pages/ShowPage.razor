@@ -273,7 +273,34 @@
 
     private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
 
-    protected override Task OnParametersSetAsync() => LoadAsync();
+    // The page can be reused for another show: what was open for the last one (its form, the finish questions, their
+    // Undo) goes, unless the new id is the one a put-back just moved to, whose notice carries over.
+    private string? shownId;
+    private string? arrivingAt;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Id != shownId)
+        {
+            var carried = Id == arrivingAt;
+            shownId = Id;
+            arrivingAt = null;
+            editing = null;
+            editError = null;
+            finishedAsk = false;
+            doneAsk = false;
+            finishUndo = null;
+            if (!carried)
+            {
+                detail = null;
+                seasons = [];
+                notice = null;
+                message = null;
+            }
+        }
+
+        return LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -533,6 +560,7 @@
 
                 if (back.Id != Id)
                 {
+                    arrivingAt = back.Id;
                     Navigation.NavigateTo("library/shows/" + Uri.EscapeDataString(back.Id), replace: true);
                 }
                 else

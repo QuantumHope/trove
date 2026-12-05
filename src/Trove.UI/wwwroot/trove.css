@@ -1136,7 +1136,9 @@ h1:focus { outline: none; }
 .trove-book-start { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-lg); border: 1px dashed var(--border-input); border-radius: 10px; }
 .trove-book-start p { margin: 0; color: var(--text-secondary-dark); }
 .trove-shelf-item.is-book .trove-cover { aspect-ratio: 16 / 9; border-radius: 8px; padding: 8px 0; background: var(--surface-elevated); box-shadow: inset 0 0 0 1px var(--border-subtle); }
-.trove-shelf-item.is-book .trove-cover img { width: auto; height: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; box-shadow: 0 2px 6px color-mix(in srgb, var(--surface-void) 50%, transparent); transition: transform 0.2s ease; }
+/* Placed, not flowed: a percent height inside the 16:9 card doesn't resolve, so a flowed cover would show at its own
+   size, cropped. Top and bottom 8px in, centred across by the auto margins. */
+.trove-shelf-item.is-book .trove-cover img { position: absolute; inset: 8px 0; margin: 0 auto; width: auto; height: calc(100% - 16px); aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; box-shadow: 0 2px 6px color-mix(in srgb, var(--surface-void) 50%, transparent); transition: transform 0.2s ease; }
 .trove-shelf-item.is-book .trove-cover.is-blank { padding: 0; }
 .trove-shelf-item.is-book:hover .trove-cover img { transform: translateY(-2px); }
 

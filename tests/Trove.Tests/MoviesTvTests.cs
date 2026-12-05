@@ -293,6 +293,53 @@ public sealed class MoviesTvBoardTests : BunitContext
     }
 
     [Fact]
+    public async Task Undoing_a_remove_puts_back_details_edited_over_tvmazes()
+    {
+        await board.UpdateShowAsync("severance", new UpdateShowRequest("Severance (Lumon)", 2022, "Apple", null, false));
+        board.ShowUpdates.Clear();
+        var page = Render<MoviesAndTv>();
+        page.Find("[data-show=severance] .trove-menu-button").Click();
+        page.Find("[data-show=severance] .trove-screen-remove").Click();
+
+        page.Find(".trove-undo-action").Click();
+
+        var (id, update) = board.ShowUpdates.Single();
+        Assert.Equal(("Severance (Lumon)", "Apple"), (update.Title, update.Network));
+        Assert.Contains("Severance (Lumon)", page.Find($"[data-show={id}]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_search_answer_after_type_it_in_is_dropped_and_the_typed_form_kept()
+    {
+        board.Clear();
+        var answer = new TaskCompletionSource<MovieLookup>();
+        board.PendingMovieLookup = answer;
+        var page = Render<MoviesAndTv>();
+        page.Find("#screen-search").Input("Heat");
+        page.Find("form[role=search]").Submit();
+
+        page.Find(".trove-type-in").Click();
+        page.Find("#add-movie-year").Change("1995");
+        answer.SetResult(new MovieLookup([], "Wikidata didn't answer. Type the movie in instead."));
+
+        page.WaitForAssertion(() => Assert.Equal("1995", page.Find("#add-movie-year").GetAttribute("value")));
+        Assert.Empty(page.FindAll(".trove-lookup-error"));
+    }
+
+    [Fact]
+    public void Opening_another_movie_on_the_same_page_closes_the_last_ones_form()
+    {
+        var page = Render<MoviePage>(p => p.Add(x => x.Id, "matrix"));
+        page.Find(".trove-screen-edit").Click();
+        Assert.NotEmpty(page.FindAll(".trove-screen-form"));
+
+        page.Render(p => p.Add(x => x.Id, "arrival"));
+
+        Assert.Empty(page.FindAll(".trove-screen-form"));
+        Assert.Contains("Arrival", page.Find("h1").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Removing_a_movie_can_be_undone_with_its_day_and_rating()
     {
         var page = Render<MoviesAndTv>();

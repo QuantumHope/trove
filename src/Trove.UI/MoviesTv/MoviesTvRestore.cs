@@ -3,9 +3,9 @@ using Trove.Core.MoviesTv;
 namespace Trove.UI.MoviesTv;
 
 /// <summary>
-/// Undo after Remove: adds the movie or show again with its details and source, then puts back where it was, the day
-/// it was watched, its progress and its rating. Each step is handed to <c>saved</c> as it lands, so a step that fails
-/// partway leaves the board showing what CORA has.
+/// Undo after Remove: adds the movie or show again with its details and source, puts back details edited by hand over
+/// the source's, then where it was, the day it was watched, its progress and its rating. Each step is handed to
+/// <c>saved</c> as it lands, so a step that fails partway leaves the board showing what CORA has.
 /// </summary>
 public static class MoviesTvRestore
 {
@@ -14,6 +14,13 @@ public static class MoviesTvRestore
         var form = MovieDetailsForm.From(movie);
         var back = (await board.AddMovieAsync(form.ToAdd() with { WikidataId = movie.WikidataId, ImdbId = movie.ImdbId })).Movie;
         saved(back);
+        // Details edited by hand go back over what the source gave when the movie was added again.
+        if (MovieDetailsForm.From(back).ToUpdate() != form.ToUpdate())
+        {
+            back = await board.UpdateMovieAsync(back.Id, form.ToUpdate());
+            saved(back);
+        }
+
         if (back.State != movie.State || back.WatchedOn != movie.WatchedOn)
         {
             back = await board.MoveMovieAsync(back.Id, new MoveMovieRequest(movie.State, today, movie.WatchedOn));
@@ -36,6 +43,13 @@ public static class MoviesTvRestore
         var form = ShowDetailsForm.From(show);
         var back = (await board.AddShowAsync(form.ToAdd() with { TvmazeId = show.TvmazeId })).Show;
         saved(back);
+        // A show read from TVmaze again takes TVmaze's details; ones edited by hand go back over them.
+        if (ShowDetailsForm.From(back).ToUpdate() != form.ToUpdate())
+        {
+            back = await board.UpdateShowAsync(back.Id, form.ToUpdate());
+            saved(back);
+        }
+
         var progressKept = true;
         if (show.WatchedThrough is { } through && back.WatchedThrough != through)
         {

@@ -162,6 +162,9 @@
     private string searchedFor = "";
     private bool owned;
     private bool searching;
+    // Bumped by each search, a switch of kind and Type it in, so an answer that comes back after either is dropped:
+    // it's for a search the person has moved on from.
+    private int lookupRun;
     private bool typing;
     private bool focusSearch = true;
     private bool focusTitle;
@@ -207,6 +210,8 @@
         var kept = typing ? (isShow ? showForm.Title : movieForm.Title) : query;
         var keptOwned = typing ? (isShow ? showForm.Owned : movieForm.Owned) : owned;
         isShow = show;
+        lookupRun++;
+        searching = false;
         movieLookup = null;
         showLookup = null;
         error = null;
@@ -238,6 +243,7 @@
         }
 
         searching = true;
+        var run = ++lookupRun;
         var forShow = isShow;
         var source = forShow ? "TVmaze" : "Wikidata";
         try
@@ -246,9 +252,9 @@
             if (forShow)
             {
                 var found = await Board.LookUpShowsAsync(text);
-                if (!isShow)
+                if (run != lookupRun)
                 {
-                    return; // switched to Movie while TVmaze was answering: this answer is for the other kind
+                    return;
                 }
 
                 (showLookup, why) = (found.Error is null ? found : null, found.Error);
@@ -256,9 +262,9 @@
             else
             {
                 var found = await Board.LookUpMoviesAsync(text);
-                if (isShow)
+                if (run != lookupRun)
                 {
-                    return; // switched to TV show while Wikidata was answering
+                    return;
                 }
 
                 (movieLookup, why) = (found.Error is null ? found : null, found.Error);
@@ -272,20 +278,27 @@
                 lookupError = why;
             }
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException ex) when (run == lookupRun)
         {
             error = ex.Message;
         }
-        catch (Exception ex) when (forShow == isShow && ex is HttpRequestException or InvalidOperationException or JsonException)
+        catch (Exception ex) when (run == lookupRun && ex is HttpRequestException or InvalidOperationException or JsonException)
         {
             movieLookup = null;
             showLookup = null;
             TypeIn();
             lookupError = $"The search on {source} didn't run. {ex.Message} Type it in instead.";
         }
+        catch (Exception ex) when (run != lookupRun && ex is ArgumentException or HttpRequestException or InvalidOperationException or JsonException)
+        {
+            // An answer to a search already left behind; the screen has moved on.
+        }
         finally
         {
-            searching = false;
+            if (run == lookupRun)
+            {
+                searching = false;
+            }
         }
     }
 
@@ -340,6 +353,8 @@
         movieForm = new MovieDetailsForm { Title = title, Owned = owned };
         showForm = new ShowDetailsForm { Title = title, Owned = owned };
         typing = true;
+        lookupRun++;
+        searching = false;
         focusTitle = true;
         error = null;
         lookupError = null;
