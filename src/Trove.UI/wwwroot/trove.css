@@ -233,7 +233,8 @@ h1:focus { outline: none; }
     animation: trove-spin 0.8s linear infinite;
 }
 @keyframes trove-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .trove-loading::before { animation-duration: 2.4s; } }
+/* Asked for less motion: the ring stays still and only the words say it's loading. */
+@media (prefers-reduced-motion: reduce) { .trove-loading::before { animation: none; } }
 
 .trove-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-md); }
 .trove-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-md); }
@@ -959,8 +960,8 @@ h1:focus { outline: none; }
     .trove-row-item:not(.has-thumb) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "actions"; }
     .trove-row-actions { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--space-xs); }
     .trove-row-icons { margin-left: auto; }
-    .trove-row-icons .trove-icon-button { width: 40px; height: 36px; }
-    .trove-button.trove-row-forward { min-height: 36px; padding: 0 var(--space-md); }
+    .trove-row-icons .trove-icon-button { width: 44px; height: 44px; }
+    .trove-button.trove-row-forward { min-height: 44px; padding: 0 var(--space-md); }
 }
 .trove-menu-item.trove-external { justify-content: flex-start; min-height: 36px; padding: 0 var(--space-sm); color: var(--text-primary-dark); font-size: var(--type-label-size); }
 @media (max-width: 767px) { .trove-menu-item.trove-external { min-height: 44px; } }

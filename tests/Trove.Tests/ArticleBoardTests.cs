@@ -333,17 +333,15 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
-    public void Each_menu_leads_with_the_next_step()
+    public void Each_row_leads_with_the_next_step_outside_its_menu()
     {
         var page = Render<Articles>();
 
-        Menu(page, "saved");
         var start = page.Find("[data-article=saved] .trove-article-forward");
         Assert.Equal("Start reading", start.TextContent.Trim());
         Assert.Equal("library/articles/read/saved", start.GetAttribute("href"));
-        Menu(page, "saved");
+        Assert.Null(start.Closest(".trove-menu"));
 
-        Menu(page, "feed");
         page.Find("[data-article=feed] .trove-article-forward").Click();
         Assert.Equal(("feed", ReadState.ReadNext), (library.Moves.Last().Id, library.Moves.Last().Request.State));
     }
