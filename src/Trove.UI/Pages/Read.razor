@@ -32,7 +32,7 @@
         }
         else
         {
-            <p class="trove-empty">Loading…</p>
+            <p class="trove-loading" role="status">Loading the article…</p>
         }
     }
     else
@@ -169,7 +169,7 @@
         }
         catch (HttpRequestException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
     }
 
@@ -198,7 +198,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
         {
-            message = $"That change didn't save. {ex.Message}";
+            message = $"That change didn't save. {ex.Plain()}";
             return false;
         }
     }

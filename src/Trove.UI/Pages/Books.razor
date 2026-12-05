@@ -17,7 +17,7 @@
     }
     else
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading your books…</p>
     }
     return;
 }
@@ -123,7 +123,7 @@
     <div class="trove-banner trove-book-lookup @(lookup.LastError is null ? "" : "is-warning")" role="status">
         @if (lookup.LastError is { } lookupError)
         {
-            <span>@BookCount(lookup.Pending) still need a cover, and Open Library didn't answer the last try. @lookupError Trove keeps trying by itself.</span>
+            <span>@BookCount(lookup.Pending) still need a cover. @LookupProblem(lookupError) Trove keeps trying by itself.</span>
         }
         else
         {
@@ -198,6 +198,13 @@
 <UndoToast Notice="notice" OnClosed="() => notice = null" />
 
 @code {
+    // The lookup's own sentences ("Open Library is asking Trove to slow down.") read fine as they are. Anything else
+    // gets Open Library named first, so it's clear which service failed, with the error made plain.
+    private static string LookupProblem(string error) =>
+        error.StartsWith("Open Library", StringComparison.Ordinal)
+            ? CoraProblems.PlainText(error)
+            : "Open Library didn't answer the last try. " + CoraProblems.PlainText(error);
+
     // A big Goodreads library is thousands of books; each column shows them a page at a time.
     private const int Page = 50;
 
@@ -248,7 +255,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
-            var reason = ex is JsonException ? UnreadableAnswer : ex.Message;
+            var reason = ex is JsonException ? UnreadableAnswer : ex.Plain();
             // Once books are showing, keep them and say the refresh failed, so a stale board doesn't pass for a fresh one.
             if (Board is null)
             {
@@ -330,7 +337,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            search = new BookSearchResponse(query.Trim(), [], ex.Message);
+            search = new BookSearchResponse(query.Trim(), [], ex.Plain());
         }
         catch (JsonException)
         {
@@ -402,11 +409,11 @@
         }
         catch (ArgumentException ex)
         {
-            message = ex.Message;
+            message = ex.Plain();
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            message = $"That book didn't save. {ex.Message}";
+            message = $"That book didn't save. {ex.Plain()}";
         }
         catch (JsonException)
         {
@@ -561,7 +568,7 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
-            message = $"{failure} {ex.Message}";
+            message = $"{failure} {ex.Plain()}";
         }
         catch (JsonException)
         {

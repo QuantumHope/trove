@@ -21,7 +21,7 @@
     }
     else
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading the game…</p>
     }
     return;
 }
@@ -176,7 +176,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            loadError = $"The game didn't load. {ex.Message}";
+            loadError = $"The game didn't load. {ex.Plain()}";
         }
         catch (JsonException)
         {
@@ -216,7 +216,7 @@
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
         {
-            editError = ex.Message;
+            editError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -251,7 +251,7 @@
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
         {
-            playError = ex.Message;
+            playError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -293,7 +293,7 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            message = $"That change didn't save. {ex.Plain()}";
         }
         catch (JsonException)
         {

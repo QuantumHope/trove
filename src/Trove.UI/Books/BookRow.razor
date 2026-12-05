@@ -1,6 +1,7 @@
 @* One book as a row: its cover, title and author, then a line with the year and the formats you own, your rating, and
-   when you finished it. The ⋯ menu holds the rest: the next step, the other columns, Rate, which formats you own, the
-   book on Open Library, Skip and Remove. *@
+   when you finished it. On the right, the same as every kind's row: the next step as one button, Skip (✕) while it's
+   still in Backlog or Up next, and the rest in the ⋯ menu: the other columns, Rate, which formats you own, the book on
+   Open Library, Skip and Remove. *@
 
 <article class="trove-row-item has-thumb trove-book" data-book="@Book.Id">
     <BookCover CoverId="Book.CoverId" Title="@Book.Title" />
@@ -25,42 +26,45 @@
         }
     </div>
     <div class="trove-row-actions">
-        @if (Book.State.Forward() is { } forward && Book.State is BookState.ReadNext or BookState.Reading)
+        @if (Book.State.Forward() is { } forward)
         {
             <button type="button" class="trove-button is-small trove-row-forward trove-book-forward" @onclick="() => OnMove.InvokeAsync((Book, forward.To))"
                     aria-label="@($"{forward.Label}: {Book.Title}")">@forward.Label</button>
         }
-        <RowMenu Label="@($"More for {Book.Title}")">
-            @if (Book.State.Forward() is { } next && Book.State is not (BookState.ReadNext or BookState.Reading))
+        <span class="trove-row-icons">
+            @if (ShowsSkip)
             {
-                <button type="button" role="menuitem" class="trove-menu-item trove-book-next" @onclick="() => OnMove.InvokeAsync((Book, next.To))">@next.Label</button>
+                <button type="button" class="trove-icon-button trove-row-skip trove-book-skip" title="Skip" aria-label="@($"Skip {Book.Title}")"
+                        @onclick="() => OnMove.InvokeAsync((Book, BookState.Ignored))"><span aria-hidden="true">✕</span></button>
             }
-            @foreach (var state in OtherMoves)
-            {
-                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Book, state))">@($"Move to {state.Label()}")</button>
-            }
-            <button type="button" role="menuitem" class="trove-menu-item trove-book-rate" @onclick="() => OnRate.InvokeAsync(Book)">@(Book.Rating is null ? "Rate…" : "Change rating…")</button>
-            <hr class="trove-menu-divider" />
-            @foreach (var format in BookStates.Formats)
-            {
-                var owns = Book.Owned.Contains(format);
-                <button type="button" role="menuitemcheckbox" aria-checked="@(owns ? "true" : "false")" class="trove-menu-item trove-book-owned" data-format="@format"
-                        @onclick="() => OnToggleOwned.InvokeAsync((Book, format))">
-                    <span class="trove-menu-check" aria-hidden="true">@(owns ? "✓" : "")</span>@($"Own the {Noun(format)}")
-                </button>
-            }
-            @if (Book.OpenLibraryUrl is { } openLibrary)
-            {
+            <RowMenu Label="@($"More for {Book.Title}")">
+                @foreach (var state in OtherMoves)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Book, state))">@($"Move to {state.Label()}")</button>
+                }
+                <button type="button" role="menuitem" class="trove-menu-item trove-book-rate" @onclick="() => OnRate.InvokeAsync(Book)">@(Book.Rating is null ? "Rate…" : "Change rating…")</button>
                 <hr class="trove-menu-divider" />
-                <a role="menuitem" class="trove-menu-item trove-external" href="@openLibrary" target="_blank" rel="noopener noreferrer">On Open Library ↗</a>
-            }
-            <hr class="trove-menu-divider" />
-            @if (Book.State != BookState.Ignored)
-            {
-                <button type="button" role="menuitem" class="trove-menu-item trove-book-ignore" @onclick="() => OnMove.InvokeAsync((Book, BookState.Ignored))">Skip</button>
-            }
-            <button type="button" role="menuitem" class="trove-menu-item is-danger trove-book-remove" @onclick="() => OnRemove.InvokeAsync(Book)">Remove</button>
-        </RowMenu>
+                @foreach (var format in BookStates.Formats)
+                {
+                    var owns = Book.Owned.Contains(format);
+                    <button type="button" role="menuitemcheckbox" aria-checked="@(owns ? "true" : "false")" class="trove-menu-item trove-book-owned" data-format="@format"
+                            @onclick="() => OnToggleOwned.InvokeAsync((Book, format))">
+                        <span class="trove-menu-check" aria-hidden="true">@(owns ? "✓" : "")</span>@($"Own the {Noun(format)}")
+                    </button>
+                }
+                @if (Book.OpenLibraryUrl is { } openLibrary)
+                {
+                    <hr class="trove-menu-divider" />
+                    <a role="menuitem" class="trove-menu-item trove-external" href="@openLibrary" target="_blank" rel="noopener noreferrer">On Open Library ↗</a>
+                }
+                <hr class="trove-menu-divider" />
+                @if (Book.State != BookState.Ignored && !ShowsSkip)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-book-ignore" @onclick="() => OnMove.InvokeAsync((Book, BookState.Ignored))">Skip</button>
+                }
+                <button type="button" role="menuitem" class="trove-menu-item is-danger trove-book-remove" @onclick="() => OnRemove.InvokeAsync(Book)">Remove</button>
+            </RowMenu>
+        </span>
     </div>
 </article>
 
@@ -75,7 +79,10 @@
 
     [Parameter] public EventCallback<Book> OnRemove { get; set; }
 
-    // The columns the menu offers besides the next step and Skip, which have their own items.
+    // Skip sits beside the menu while the book is still waiting in Backlog or Up next, as on every kind's row.
+    private bool ShowsSkip => Book.State is BookState.New or BookState.ReadNext;
+
+    // The columns the menu offers besides the next step and Skip, which have their own buttons or items.
     private IEnumerable<BookState> OtherMoves => BookStates.Columns.Where(s => s != Book.State && s != Book.State.Forward()?.To);
 
     private static string Noun(BookFormat format) => format switch

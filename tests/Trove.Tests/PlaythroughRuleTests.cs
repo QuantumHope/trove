@@ -87,6 +87,16 @@ public sealed class PlaythroughRuleTests
         Assert.Equal(expected, VideoFormat.Length(TimeSpan.FromSeconds(seconds)));
 
     [Theory]
+    [InlineData(130800, "36h 20m")]
+    [InlineData(22331, "6h 12m")]
+    [InlineData(25200, "7h")]
+    [InlineData(2712, "45m")]
+    [InlineData(20, "1m")]
+    [InlineData(0, "")]
+    public void Durations_read_in_hours_and_minutes(int seconds, string expected) =>
+        Assert.Equal(expected, VideoFormat.Duration(TimeSpan.FromSeconds(seconds)));
+
+    [Theory]
     [InlineData(950L, "950 views")]
     [InlineData(1_234_567L, "1.2M views")]
     [InlineData(45_600L, "45K views")]

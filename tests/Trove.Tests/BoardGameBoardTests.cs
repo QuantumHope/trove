@@ -242,8 +242,7 @@ public sealed class BoardGameBoardTests : BunitContext
     public void Hidden_skipped_games_arent_counted_in_the_filter()
     {
         var page = Render<BoardGames>();
-        page.Find("[data-game=catan] .trove-menu-button").Click();
-        page.Find("[data-game=catan] .trove-game-skip").Click();
+        page.Find("[data-game=catan] .trove-game-skip-button").Click();
 
         Assert.Equal("2", page.Find("[data-filter=All] .trove-count").TextContent.Trim());
         Assert.Equal("0", page.Find("[data-filter=Owned] .trove-count").TextContent.Trim());
