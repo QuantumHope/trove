@@ -32,7 +32,7 @@
         }
         else
         {
-            <p class="trove-empty">Loading…</p>
+            <p class="trove-loading" role="status">Loading the video…</p>
         }
     }
     else
@@ -45,7 +45,7 @@
                     <span class="trove-player-play" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
                     </span>
-                    <span class="trove-player-hint">@(resumeSeconds > 0 ? $"Pick up at {Clock(resumeSeconds)}" : $"Play · {VideoFormat.Length(video.Duration)}")</span>
+                    <span class="trove-player-hint">@(resumeSeconds > 0 ? $"Pick up at {Clock(resumeSeconds)}" : $"Play · {VideoFormat.Duration(video.Duration)}")</span>
                 </button>
             }
             else if (stage == PlayerStage.Unavailable)
@@ -180,7 +180,7 @@
         }
         catch (HttpRequestException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
     }
 
@@ -193,7 +193,7 @@
         }
 
         yield return VideoFormat.Ago(video.PublishedAt, Time.GetUtcNow());
-        yield return VideoFormat.Length(video.Duration);
+        yield return VideoFormat.Duration(video.Duration);
     }
 
     private async Task PlayAsync()
@@ -319,7 +319,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
         {
-            message = $"That change didn't save. {ex.Message}";
+            message = $"That change didn't save. {ex.Plain()}";
             return false;
         }
     }

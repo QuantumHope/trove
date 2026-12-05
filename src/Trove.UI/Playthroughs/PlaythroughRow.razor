@@ -5,7 +5,7 @@
 <article class="trove-row-item has-thumb trove-video" data-video="@Video.VideoId">
     <a class="trove-video-thumb" href="@WatchHere" tabindex="-1" aria-hidden="true">
         <img src="@Video.ThumbnailUrl" alt="" loading="lazy" />
-        <span class="trove-video-length">@VideoFormat.Length(Video.Duration)</span>
+        <span class="trove-video-length">@VideoFormat.Duration(Video.Duration)</span>
     </a>
     <div class="trove-row-body">
         <a class="trove-video-title" href="@WatchHere" title="@Video.Title">@title.Game</a>
@@ -37,21 +37,23 @@
             <button type="button" class="trove-button is-small trove-row-forward" @onclick="() => OnMove.InvokeAsync((Video, forward.To))"
                     aria-label="@($"{forward.Label}: {title.Game}")">@forward.Label</button>
         }
-        @if (ShowsSkip)
-        {
-            <button type="button" class="trove-icon-button trove-row-skip" title="Skip" aria-label="@($"Skip {title.Game}")"
-                    @onclick="() => OnMove.InvokeAsync((Video, WatchState.Ignored))"><span aria-hidden="true">✕</span></button>
-        }
-        <RowMenu Label="@($"More for {title.Game}")">
-            @foreach (var state in MenuMoves)
+        <span class="trove-row-icons">
+            @if (ShowsSkip)
             {
-                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Video, state))">
-                    @(state == WatchState.Ignored ? "Skip" : $"Move to {state.Label()}")
-                </button>
+                <button type="button" class="trove-icon-button trove-row-skip" title="Skip" aria-label="@($"Skip {title.Game}")"
+                        @onclick="() => OnMove.InvokeAsync((Video, WatchState.Ignored))"><span aria-hidden="true">✕</span></button>
             }
-            <hr class="trove-menu-divider" />
-            <a role="menuitem" class="trove-menu-item" href="@Video.WatchUrl" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
-        </RowMenu>
+            <RowMenu Label="@($"More for {title.Game}")">
+                @foreach (var state in MenuMoves)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Video, state))">
+                        @(state == WatchState.Ignored ? "Skip" : $"Move to {state.Label()}")
+                    </button>
+                }
+                <hr class="trove-menu-divider" />
+                <a role="menuitem" class="trove-menu-item" href="@Video.WatchUrl" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+            </RowMenu>
+        </span>
     </div>
 </article>
 

@@ -29,7 +29,7 @@
     }
     else if (videos is null)
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading…</p>
     }
     else if (videos.Count == 0)
     {
@@ -73,7 +73,7 @@
     }
     else if (articles is null)
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading…</p>
     }
     else if (articles.Count == 0)
     {
@@ -110,7 +110,7 @@
     }
     else if (books is null)
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading…</p>
     }
     else if (books.Count == 0)
     {
@@ -162,7 +162,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            videoError = ex.Message;
+            videoError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -180,7 +180,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            articleError = ex.Message;
+            articleError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -198,7 +198,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            bookError = ex.Message;
+            bookError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -247,8 +247,8 @@
         video.State == WatchState.InProgress
             ? resume.TryGetValue(video.VideoId, out var seconds) && seconds > 0
                 ? $"Resume at {VideoFormat.Length(TimeSpan.FromSeconds(seconds))}"
-                : $"In progress · {VideoFormat.Length(video.Duration)}"
-            : $"Up next · {VideoFormat.Length(video.Duration)}";
+                : $"In progress · {VideoFormat.Duration(video.Duration)}"
+            : $"Up next · {VideoFormat.Duration(video.Duration)}";
 
     public async ValueTask DisposeAsync()
     {

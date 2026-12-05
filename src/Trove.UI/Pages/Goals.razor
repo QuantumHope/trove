@@ -40,7 +40,7 @@
     }
     else if (goal is null)
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading your goal…</p>
     }
     else
     {
@@ -77,7 +77,11 @@
                         <span class="trove-goal-pace" style="left: @Percent(Math.Min(1, pace.YearFraction))" title="Where an even pace puts you today"></span>
                     }
                 </div>
-                <p class="trove-goal-line @(pace.Ahead < 0 && !pace.Reached ? "is-behind" : "")">@PaceLine(pace, count)</p>
+                <p class="trove-goal-line">@PaceLine(pace, count)</p>
+                @if (PaceNote(pace) is { } note)
+                {
+                    <p class="trove-goal-note">@note</p>
+                }
             </div>
         }
         else if (goal.Finished.Count > 0)
@@ -145,7 +149,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException && which == year)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
         catch (JsonException) when (which == year)
         {
@@ -189,7 +193,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            saveError = $"That didn't save. {ex.Message}";
+            saveError = $"That didn't save. {ex.Plain()}";
         }
         catch (JsonException)
         {
@@ -222,10 +226,22 @@
             return "The year hasn't started.";
         }
 
+        // What's left and the pace that gets there lead. Behind or ahead is only a quiet note under it: it's a yearly
+        // target for fun, not a warning.
         var left = count - pace.Finished;
         var weeks = Math.Max(1, (int)Math.Ceiling((new DateOnly(year, 12, 31).DayNumber - Today.DayNumber + 1) / 7.0));
-        return $"{pace.Line}. {BookCount(left)} to go, about {PerWeek(left, weeks)}.";
+        return $"{BookCount(left)} to go, about {PerWeek(left, weeks)}.";
     }
+
+    // Where an even pace through the year would put you today, said plainly, for this year only.
+    private string? PaceNote(GoalPace pace) => year != ThisYear || pace.Reached
+        ? null
+        : pace.Ahead switch
+        {
+            0 => "Right on an even pace for the year.",
+            > 0 => $"{BookCount(pace.Ahead)} ahead of an even pace for the year.",
+            _ => $"{BookCount(-pace.Ahead)} behind an even pace for the year.",
+        };
 
     private static string BookCount(int count) => count == 1 ? "1 book" : $"{count:N0} books";
 

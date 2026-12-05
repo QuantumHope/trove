@@ -338,12 +338,11 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
-    public void A_new_feed_post_can_be_skipped_from_its_menu()
+    public void A_new_feed_post_can_be_skipped_with_its_skip_button()
     {
         var page = Render<Articles>();
 
-        Menu(page, "feed");
-        page.Find("[data-article=feed] .trove-article-ignore").Click();
+        page.Find("[data-article=feed] .trove-article-skip").Click();
 
         Assert.Equal(("feed", ReadState.Ignored), (library.Moves.Last().Id, library.Moves.Last().Request.State));
         Assert.Contains("Skipped From a feed", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);

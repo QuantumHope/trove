@@ -391,8 +391,11 @@ public sealed class GoalsPageTests : BunitContext
 
         Assert.Equal(12, library.Targets[2026]);
         Assert.Contains("1 of 12 books", page.Find(".trove-goal-count").TextContent, StringComparison.Ordinal);
-        // Dec 3 is 337 days in: an even pace is 11 books, so one finished is 10 behind, with 11 to go in 5 weeks.
-        Assert.Equal("10 books behind. 11 books to go, about 2.2 a week.", page.Find(".trove-goal-line").TextContent);
+        // Dec 3 is 337 days in: an even pace is 11 books, so one finished is 10 behind, with 11 to go in 5 weeks. What's
+        // left leads; behind is the quiet note under it.
+        Assert.Equal("11 books to go, about 2.2 a week.", page.Find(".trove-goal-line").TextContent);
+        Assert.Equal("10 books behind an even pace for the year.", page.Find(".trove-goal-note").TextContent);
+        Assert.Empty(page.FindAll(".is-behind"));
         Assert.Contains("The Hobbit", page.Find(".trove-goal-books").TextContent, StringComparison.Ordinal);
     }
 

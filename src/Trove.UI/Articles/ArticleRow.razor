@@ -1,7 +1,8 @@
 @* One article as a slim row: the site and when, the title (opens it in Trove's reader), and a line on where CORA is
-   with the page, which carries CORA's one action only when that action waits on you. Everything else lives in the ⋯
-   menu: the next step, the other columns, opening it in a new tab, CORA, Skip and, for links you saved, Remove. A feed
-   article is skipped rather than removed, since the feed would bring it back. *@
+   with the page, which carries CORA's one action only when that action waits on you. On the right, the same as every
+   kind's row: the next step as one button, Skip (✕) while it's still in Backlog or Up next, and the rest in the ⋯
+   menu: the other columns, opening it in a new tab, CORA and, for links you saved, Remove. A feed article is skipped
+   rather than removed, since the feed would bring it back. *@
 
 <article class="trove-row-item trove-article" data-article="@Article.Id">
     <div class="trove-row-body">
@@ -32,50 +33,58 @@
         }
     </div>
     <div class="trove-row-actions">
-        <RowMenu Label="@($"More for {Article.Title}")">
-            @if (Article.State.Forward() is { } forward)
+        @if (Article.State.Forward() is { } forward)
+        {
+            @if (forward.To == ReadState.Reading)
             {
-                @if (forward.To == ReadState.Reading)
-                {
-                    @* Opening it in the reader moves it to In progress, with an undo there. *@
-                    <a role="menuitem" class="trove-menu-item trove-article-forward" href="@ReadHere">Start reading</a>
-                }
-                else
-                {
-                    <button type="button" role="menuitem" class="trove-menu-item trove-article-forward" @onclick="() => OnMove.InvokeAsync((Article, forward.To))">@forward.Label</button>
-                }
+                @* Opening it in the reader moves it to In progress, with an undo there. *@
+                <a class="trove-button is-small trove-row-forward trove-article-forward" href="@ReadHere" aria-label="@($"Start reading {Article.Title}")">Start reading</a>
             }
-            @foreach (var state in OtherMoves)
+            else
             {
-                <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Article, state))">@($"Move to {state.Label()}")</button>
+                <button type="button" class="trove-button is-small trove-row-forward trove-article-forward" @onclick="() => OnMove.InvokeAsync((Article, forward.To))"
+                        aria-label="@($"{forward.Label}: {Article.Title}")">@forward.Label</button>
             }
-            <a role="menuitem" class="trove-menu-item trove-external" href="@Article.Url" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a>
-            @if (Article.Cora is { } cora && !AddingToCora)
+        }
+        <span class="trove-row-icons">
+            @if (ShowsSkip)
             {
-                @if (cora.CanAdd)
+                <button type="button" class="trove-icon-button trove-row-skip trove-article-skip" title="Skip" aria-label="@($"Skip {Article.Title}")"
+                        @onclick="() => OnMove.InvokeAsync((Article, ReadState.Ignored))"><span aria-hidden="true">✕</span></button>
+            }
+            <RowMenu Label="@($"More for {Article.Title}")">
+                @foreach (var state in OtherMoves)
                 {
-                    <button type="button" role="menuitem" class="trove-menu-item trove-cora-add-menu" @onclick="() => OnAddToCora.InvokeAsync(Article)">@AddLabel(cora)</button>
-                    @if (cora.Action == CoraAction.Retry && cora.ChangesetId is { } failedId)
+                    <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Article, state))">@($"Move to {state.Label()}")</button>
+                }
+                <a role="menuitem" class="trove-menu-item trove-external" href="@Article.Url" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a>
+                @if (Article.Cora is { } cora && !AddingToCora)
+                {
+                    @if (cora.CanAdd)
                     {
-                        @* Where CORA says why it couldn't read the page. *@
-                        <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@CoraLinks.Changeset(failedId)">View in CORA</a>
+                        <button type="button" role="menuitem" class="trove-menu-item trove-cora-add-menu" @onclick="() => OnAddToCora.InvokeAsync(Article)">@AddLabel(cora)</button>
+                        @if (cora.Action == CoraAction.Retry && cora.ChangesetId is { } failedId)
+                        {
+                            @* Where CORA says why it couldn't read the page. *@
+                            <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@CoraLinks.Changeset(failedId)">View in CORA</a>
+                        }
+                    }
+                    @if (CoraLinks.For(cora) is { } href)
+                    {
+                        <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@href">@OpenLabel(cora)</a>
                     }
                 }
-                @if (CoraLinks.For(cora) is { } href)
+                <hr class="trove-menu-divider" />
+                @if (Article.State != ReadState.Ignored && !ShowsSkip)
                 {
-                    <a role="menuitem" class="trove-menu-item trove-cora-open-menu" href="@href">@OpenLabel(cora)</a>
+                    <button type="button" role="menuitem" class="trove-menu-item trove-article-ignore" @onclick="() => OnMove.InvokeAsync((Article, ReadState.Ignored))">Skip</button>
                 }
-            }
-            <hr class="trove-menu-divider" />
-            @if (Article.State != ReadState.Ignored)
-            {
-                <button type="button" role="menuitem" class="trove-menu-item trove-article-ignore" @onclick="() => OnMove.InvokeAsync((Article, ReadState.Ignored))">Skip</button>
-            }
-            @if (Article.CanRemove)
-            {
-                <button type="button" role="menuitem" class="trove-menu-item is-danger trove-article-remove" @onclick="() => OnRemove.InvokeAsync(Article)">Remove</button>
-            }
-        </RowMenu>
+                @if (Article.CanRemove)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item is-danger trove-article-remove" @onclick="() => OnRemove.InvokeAsync(Article)">Remove</button>
+                }
+            </RowMenu>
+        </span>
     </div>
 </article>
 
@@ -95,7 +104,10 @@
 
     private string ReadHere => "library/articles/read/" + Uri.EscapeDataString(Article.Id);
 
-    // The columns the menu offers besides the next step and Skip, which have their own items.
+    // Skip sits beside the menu while the article is still waiting in Backlog or Up next, as on every kind's row.
+    private bool ShowsSkip => Article.State is ReadState.New or ReadState.ReadNext;
+
+    // The columns the menu offers besides the next step and Skip, which have their own buttons.
     private IEnumerable<ReadState> OtherMoves => ReadStates.Columns.Where(s => s != Article.State && s != Article.State.Forward()?.To);
 
     private static string AddLabel(CoraKnowledge cora) => cora.Action == CoraAction.Retry ? "Send to CORA again" : "Add to CORA";
