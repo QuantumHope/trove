@@ -226,9 +226,12 @@
         }
     }
 
+    // Only api/steam says whether this is CORA's admin; the other answers say no, so keep what the first read said.
+    private SteamStatus KeepAdmin(SteamStatus next) => next with { CanSetKey = next.CanSetKey || steam is { CanSetKey: true } };
+
     private void SteamConnected(ConnectSteamResult result)
     {
-        steam = result.Steam;
+        steam = KeepAdmin(result.Steam);
         changingProfile = false;
         steamProblem = null;
         steamNote = $"Connected {(result.Steam.PersonaName is { Length: > 0 } name ? name : "your Steam profile")}: {Trove.UI.Games.VideoGameFormat.GameCount(result.Steam.ShelfCount)} on the Steam shelf.";
@@ -238,7 +241,7 @@
         SteamChangeAsync(async () =>
         {
             var on = e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
-            steam = await Games.SetPreferencesAsync(new SteamPreferencesRequest(on));
+            steam = KeepAdmin(await Games.SetPreferencesAsync(new SteamPreferencesRequest(on)));
             steamNote = on ? "Games you play on Steam will come onto the board." : "Games you play on Steam will stay on the shelf.";
         });
 
@@ -249,7 +252,7 @@
             try
             {
                 var result = await Games.SyncSteamAsync();
-                steam = result.Steam;
+                steam = KeepAdmin(result.Steam);
                 steamNote = result.Steam.LastError is null ? Trove.UI.Games.VideoGameFormat.Synced(result) : null;
             }
             finally

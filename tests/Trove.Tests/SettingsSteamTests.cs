@@ -44,6 +44,18 @@ public sealed class SettingsSteamTests : BunitContext
     }
 
     [Fact]
+    public void The_key_link_stays_for_an_admin_after_a_change_or_a_sync()
+    {
+        var page = Render<Settings>();
+
+        page.Find(".trove-steam-pull-in").Change(false);
+        Assert.NotNull(page.Find(".trove-steam-key"));
+
+        page.Find(".trove-steam-settings .trove-steam-sync").Click();
+        Assert.NotNull(page.Find(".trove-steam-key"));
+    }
+
+    [Fact]
     public void Sync_now_says_what_steam_brought()
     {
         var page = Render<Settings>();

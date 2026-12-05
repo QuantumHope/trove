@@ -185,7 +185,14 @@ else
         now = Time.GetUtcNow();
         try
         {
-            Shelf = await Library.GetSteamShelfAsync();
+            var shelf = await Library.GetSteamShelfAsync();
+            if (!shelf.Steam.KeySet)
+            {
+                // Only api/steam says whether this is CORA's admin, who gets the link to add the key.
+                shelf = shelf with { Steam = await SteamStatusAsync(shelf.Steam) };
+            }
+
+            Shelf = shelf;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
@@ -201,6 +208,19 @@ else
         catch (JsonException)
         {
             loadError = UnreadableAnswer;
+        }
+    }
+
+    // The full status, or the shelf's own when it can't be read: the link is a nicety.
+    private async Task<SteamStatus> SteamStatusAsync(SteamStatus fallback)
+    {
+        try
+        {
+            return await Library.GetSteamAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            return fallback;
         }
     }
 

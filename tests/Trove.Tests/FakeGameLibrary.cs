@@ -22,6 +22,9 @@ internal sealed class FakeGameLibrary : IGameLibrary
         KeySet: true, SteamId: "76561197960287930", PersonaName: "Hope", AvatarUrl: null, ProfileUrl: "https://steamcommunity.com/id/hope",
         PullInPlayed: true, ShelfCount: 3, LastSyncedAt: Added, LastError: null, CanSetKey: true);
 
+    // Like the module, only api/steam says whether the caller is CORA's admin; every other answer says no.
+    private SteamStatus Answer => Status with { CanSetKey = false };
+
     public List<AddVideoGameRequest> Adds { get; } = [];
     public List<(string Id, VideoGameState? State, DateOnly? Today)> Moves { get; } = [];
     public List<(string Id, decimal? Rating)> Ratings { get; } = [];
@@ -47,11 +50,11 @@ internal sealed class FakeGameLibrary : IGameLibrary
             throw new HttpRequestException(LoadFailure);
         }
 
-        return Task.FromResult(new GameBoard([.. games.Where(g => g.State is not null)], Status));
+        return Task.FromResult(new GameBoard([.. games.Where(g => g.State is not null)], Answer));
     }
 
     public Task<SteamShelf> GetSteamShelfAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(new SteamShelf(Status.Connected ? [.. games.Where(g => g.IsSteam)] : [], Status));
+        Task.FromResult(new SteamShelf(Status.Connected ? [.. games.Where(g => g.IsSteam)] : [], Answer));
 
     public Task<AddVideoGameResult> AddAsync(AddVideoGameRequest request, CancellationToken cancellationToken = default)
     {
@@ -110,18 +113,18 @@ internal sealed class FakeGameLibrary : IGameLibrary
         Connects.Add(request);
         if (ConnectError is not null)
         {
-            return Task.FromResult(new ConnectSteamResult(false, ConnectError, Status));
+            return Task.FromResult(new ConnectSteamResult(false, ConnectError, Answer));
         }
 
         Status = Status with { SteamId = "76561197960287930", PersonaName = "Hope", PullInPlayed = request.PullInPlayed, ShelfCount = 3, LastSyncedAt = Added };
-        return Task.FromResult(new ConnectSteamResult(true, null, Status));
+        return Task.FromResult(new ConnectSteamResult(true, null, Answer));
     }
 
     public Task<SteamStatus> SetPreferencesAsync(SteamPreferencesRequest request, CancellationToken cancellationToken = default)
     {
         Preferences.Add(request.PullInPlayed);
         Status = Status with { PullInPlayed = request.PullInPlayed };
-        return Task.FromResult(Status);
+        return Task.FromResult(Answer);
     }
 
     public Task DisconnectSteamAsync(CancellationToken cancellationToken = default)
@@ -136,7 +139,7 @@ internal sealed class FakeGameLibrary : IGameLibrary
     {
         Syncs++;
         Status = Status with { LastSyncedAt = DateTimeOffset.UtcNow };
-        return Task.FromResult(new SyncSteamResult(Status, Added: 2, PulledIn: 1, Updated: 5));
+        return Task.FromResult(new SyncSteamResult(Answer, Added: 2, PulledIn: 1, Updated: 5));
     }
 
     private VideoGame Replace(VideoGame game)
