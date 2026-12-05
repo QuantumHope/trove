@@ -17,11 +17,27 @@ internal sealed class FakeResumeStore : IResumeStore
 
     public ResumePoint? Find(ResumeKind kind, string id) => points.GetValueOrDefault((kind, id));
 
-    public Task<ResumePoints> GetAllAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ResumePoints([.. points.Values]));
+    /// <summary>When set, reading the list waits on it, like a slow network.</summary>
+    public TaskCompletionSource? ListGate { get; set; }
 
-    public Task<ResumePoint?> GetAsync(ResumeKind kind, string itemId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Find(kind, itemId));
+    /// <summary>How often one item's own route was read; it answers 404 for none, which isn't kept for offline.</summary>
+    public int SingleReads { get; private set; }
+
+    public async Task<ResumePoints> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        if (ListGate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        return new ResumePoints([.. points.Values]);
+    }
+
+    public Task<ResumePoint?> GetAsync(ResumeKind kind, string itemId, CancellationToken cancellationToken = default)
+    {
+        SingleReads++;
+        return Task.FromResult(Find(kind, itemId));
+    }
 
     public Task<SaveResumeResult> SaveAsync(ResumeKind kind, string itemId, SaveResumeRequest request, CancellationToken cancellationToken = default)
     {

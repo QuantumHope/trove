@@ -127,6 +127,23 @@ public sealed class ReaderTests : BunitContext
     }
 
     [Fact]
+    public void Opening_doesnt_wait_on_the_spot()
+    {
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Article, "saved", ResumeUnit.Percent, 45, DateTimeOffset.UtcNow.AddHours(-2), "phone"));
+
+        var page = Open("saved");
+
+        // The frame check and the move to In progress happen while the spot is still on its way.
+        Assert.Equal(["https://example.com/saved"], frames.Checked);
+        Assert.Equal(ReadState.Reading, library.Moves.Single().Request.State);
+
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Equal("Last saved 45% · from your phone", page.Find(".trove-spot-status").TextContent));
+        Assert.Equal(0, spots.SingleReads);
+    }
+
+    [Fact]
     public void Save_spot_keeps_the_percent_in_cora_with_this_devices_label()
     {
         var page = Open("saved");

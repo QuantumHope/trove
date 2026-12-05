@@ -52,18 +52,13 @@ public sealed class ResumeSpots(IResumeStore store, IJSRuntime js, TimeProvider 
     public async Task<Dictionary<string, ResumePoint>> OfKindAsync(ResumeKind kind) =>
         (await AllAsync()).Where(p => p.Key.Kind == kind).ToDictionary(p => p.Key.ItemId, p => p.Value);
 
-    /// <summary>One item's point, or null when there's none or it couldn't be read.</summary>
-    public async Task<ResumePoint?> GetAsync(ResumeKind kind, string itemId)
-    {
-        try
-        {
-            return await store.GetAsync(kind, itemId);
-        }
-        catch (Exception ex) when (IsReadFailure(ex))
-        {
-            return null;
-        }
-    }
+    /// <summary>
+    /// One item's point, or null when there's none or it couldn't be read. It comes from the whole list, not the
+    /// item's own route: that answers 404 when there's no spot, which the service worker doesn't keep, so offline a
+    /// page would wait on it until the request timed out. The list answers 200 and has a saved copy.
+    /// </summary>
+    public async Task<ResumePoint?> GetAsync(ResumeKind kind, string itemId) =>
+        (await AllAsync()).GetValueOrDefault((kind, itemId));
 
     /// <summary>
     /// Saves a spot taken now on this device. Throws as the store does, for a page that says why. An undo passes the

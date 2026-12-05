@@ -140,9 +140,25 @@ public sealed class WatchTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal("Pick up at 1:02:10 · from your phone", page.Find(".trove-player-hint").TextContent.Trim()));
         Assert.Empty(resume.Saves);
+        // From the list, which has a copy for offline, not the item's own route.
+        Assert.Equal(0, resume.SingleReads);
 
         page.Find(".trove-player-poster").Click();
         Assert.Equal(3_730, module.Invocations.Single(i => i.Identifier == "mount").Arguments[2]);
+    }
+
+    [Fact]
+    public void The_video_shows_before_the_spot_arrives()
+    {
+        resume.ListGate = new TaskCompletionSource();
+        resume.Put(new ResumePoint(ResumeKind.Playthrough, "a", ResumeUnit.Seconds, 3_730, DateTimeOffset.UtcNow, "phone"));
+        var page = Open();
+
+        Assert.Contains("UNCHARTED 1", page.Find("h1").TextContent, StringComparison.Ordinal);
+        Assert.StartsWith("Play", page.Find(".trove-player-hint").TextContent.Trim(), StringComparison.Ordinal);
+
+        page.InvokeAsync(() => resume.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.StartsWith("Pick up at 1:02:10", page.Find(".trove-player-hint").TextContent.Trim(), StringComparison.Ordinal));
     }
 
     [Fact]

@@ -157,7 +157,8 @@
             return;
         }
 
-        await LoadSpotAsync();
+        // The spot shows when it comes; the frame check and the move don't wait on it.
+        var spot = LoadSpotAsync();
 
         blockedReason = ReaderRules.WontFrame(article.Url, new Uri(Nav.BaseUri));
         if (blockedReason is null)
@@ -177,6 +178,8 @@
                 moved = from;
             }
         }
+
+        await spot;
     }
 
     private async Task LoadAsync()

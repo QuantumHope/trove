@@ -141,7 +141,6 @@
     private int resumeSeconds;
     // "from your phone", when the spot came from another kind of device.
     private string? resumeFrom;
-    private ResumePoint? serverPoint;
     private bool resumeRead;
     private bool rating;
     private bool ended;
@@ -176,6 +175,8 @@
     // CORA now. A spot in the last half minute starts the video from the top.
     private async Task ReadResumeAsync(Playthrough shown)
     {
+        // Read after the video shows, so the page never waits on it.
+        var point = Spots.GetAsync(ResumeKind.Playthrough, shown.VideoId);
         LocalSpot? local = null;
         try
         {
@@ -187,6 +188,7 @@
             // No saved spot in this browser; CORA's may still be there.
         }
 
+        var serverPoint = await point;
         if (shown.State == WatchState.Done || ResumeRules.Choose(serverPoint, local) is not { } choice)
         {
             return;
@@ -211,9 +213,7 @@
         loadError = null;
         try
         {
-            var point = Spots.GetAsync(ResumeKind.Playthrough, VideoId);
             var board = await Library.GetBoardAsync();
-            serverPoint = await point;
             video = board.Videos.FirstOrDefault(v => v.VideoId == VideoId);
             missing = video is null;
             if (video is not null)
