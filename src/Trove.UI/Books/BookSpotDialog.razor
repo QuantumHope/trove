@@ -12,11 +12,11 @@
         </div>
 
         <form class="trove-spot-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
-            <div class="trove-segmented trove-spot-units" role="radiogroup" aria-label="Keep it as">
+            <div class="trove-segmented trove-spot-units" role="group" aria-label="Keep it as">
                 @foreach (var option in Units)
                 {
-                    <button type="button" role="radio" aria-checked="@(unit == option ? "true" : "false")"
-                            class="trove-segment @(unit == option ? "is-active" : "")" data-unit="@option" @onclick="() => Pick(option)">@UnitLabel(option)</button>
+                    <button type="button" aria-pressed="@(unit == option ? "true" : "false")"
+                            class="trove-segment @(unit == option ? "is-on" : "")" data-unit="@option" @onclick="() => Pick(option)">@UnitLabel(option)</button>
                 }
             </div>
 
@@ -183,7 +183,7 @@
         }
         else
         {
-            var number = typed.TrimEnd('%').Trim().Replace(',', '.');
+            var number = SpotNumber(typed, unit);
             if (!decimal.TryParse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
             {
                 return unit == ResumeUnit.Page ? "Type the page as a number." : "Type the percent as a number, such as 38.";
@@ -196,6 +196,18 @@
         }
 
         return ResumeRules.Problem(unit, value);
+    }
+
+    // The number as typed, ready to parse. A page has no decimals, so a comma or a point there is a thousands
+    // separator ("1,200"); in a percent a comma is a decimal comma ("37,5").
+    internal static string SpotNumber(string typed, ResumeUnit unit)
+    {
+        var number = typed.TrimEnd('%').Trim();
+        return unit == ResumeUnit.Page
+            ? System.Text.RegularExpressions.Regex.IsMatch(number, @"^[0-9]{1,3}([,.\u00a0 ][0-9]{3})+$")
+                ? new string([.. number.Where(char.IsAsciiDigit)])
+                : number
+            : number.Replace(',', '.');
     }
 
     private Task Cancel() => OnCancel.InvokeAsync();

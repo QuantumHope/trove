@@ -104,6 +104,7 @@ public sealed class BookBoardTests : BunitContext
     [Theory]
     [InlineData("Percent", "38", ResumeUnit.Percent, 38, "38%")]
     [InlineData("Seconds", "4:12", ResumeUnit.Seconds, 15_120, "4:12 in")]
+    [InlineData("Page", "1,200", ResumeUnit.Page, 1_200, "Page 1,200")]
     public void A_percent_or_audiobook_time_is_kept_too(string tab, string typed, ResumeUnit unit, int value, string shown)
     {
         var page = Render<Books>();
@@ -144,7 +145,9 @@ public sealed class BookBoardTests : BunitContext
         var page = Render<Books>();
         WhereYouAre(page, "dune");
 
-        Assert.Equal("true", page.Find(".trove-spot-units [data-unit=Seconds]").GetAttribute("aria-checked"));
+        Assert.Equal("true", page.Find(".trove-spot-units [data-unit=Seconds]").GetAttribute("aria-pressed"));
+        Assert.Equal("false", page.Find(".trove-spot-units [data-unit=Page]").GetAttribute("aria-pressed"));
+        Assert.Empty(page.FindAll(".trove-spot-units [role=radio]"));
         Assert.Equal("4:12", page.Find("#spot-value").GetAttribute("value"));
         page.Find(".trove-spot-clear").Click();
 
@@ -602,4 +605,18 @@ public sealed class HttpBookLibraryTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
+}
+
+public sealed class BookSpotNumberTests
+{
+    [Theory]
+    [InlineData("1,200", ResumeUnit.Page, "1200")]
+    [InlineData("1.200", ResumeUnit.Page, "1200")]
+    [InlineData("12,345", ResumeUnit.Page, "12345")]
+    [InlineData("112", ResumeUnit.Page, "112")]
+    [InlineData("12.5", ResumeUnit.Page, "12.5")]
+    [InlineData("37,5%", ResumeUnit.Percent, "37.5")]
+    [InlineData("38 %", ResumeUnit.Percent, "38")]
+    public void A_page_drops_thousands_separators_and_a_percent_takes_a_decimal_comma(string typed, ResumeUnit unit, string number) =>
+        Assert.Equal(number, Trove.UI.Books.BookSpotDialog.SpotNumber(typed, unit));
 }
