@@ -13,6 +13,23 @@ needs no database of its own. Its settings (CORA's address, the YouTube and Stea
 and changed in CORA under **Admin → Modules → Trove**. If the module doesn't know CORA's address yet, Trove asks CORA's
 admin for it when it starts, filled in with the site's own address. CORA's assistant can search the board too.
 
+## What is in here
+
+| Folder | What it is |
+| --- | --- |
+| `src/Trove.App` | The WebAssembly app CORA serves at `/trove/`, with its service worker and web app manifest. |
+| `src/Trove.UI` | Every screen, the layout and the themes, as a Razor class library. |
+| `src/Trove.Core` | The shapes and rules the screens share with CORA's API: columns, ratings, imports, the guide's pages. |
+| `src/Trove.Desktop` | A thin Avalonia window that opens `<your CORA>/trove/`. |
+| `tests/Trove.Tests` | The app's xUnit and bUnit tests. |
+| `tests/Trove.Desktop.Tests` | The window's tests, run headless. |
+| `external/shared` | MattEland.HopeLab.Shared as a git submodule: themes, the window shell and the connect screen. |
+| `docs/guide` | [How Trove works inside](docs/guide/README.md), with diagrams. The same pages show in Trove under **Settings → Docs** and on HopeLab's Docs tab. |
+| `docs/adr` | [Decisions](docs/adr/README.md). They're CORA's ADRs, since the module lives there; this folder lists them. |
+| `docs/screenshots` | The current screenshot of every screen. |
+
+The module itself, `backend/CORA.Trove`, is in [CORA's repository](https://github.com/QuantumHope/CORA).
+
 ## Status
 
 The layout, navigation and the 24 shared HopeLab themes, plus the first feature: **full playthroughs**
