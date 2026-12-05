@@ -28,11 +28,14 @@ public static class VideoGameFormat
         return string.Join(" · ", parts);
     }
 
+    // Small words that would make initials say nothing: "The Legend of Zelda" is LZ, not LO.
+    private static readonly HashSet<string> SmallWords = new(StringComparer.OrdinalIgnoreCase) { "the", "a", "an", "of", "and", "to", "in", "on", "for", "&" };
+
     /// <summary>What stands in for missing art: the first letters of the name's first two words, as on a book.</summary>
     public static string Initials(string name)
     {
         var letters = name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => w is not ("The" or "A" or "An") && char.IsLetterOrDigit(w[0]))
+            .Where(w => !SmallWords.Contains(w) && char.IsLetterOrDigit(w[0]))
             .Take(2)
             .Select(w => char.ToUpperInvariant(w[0]));
         var initials = string.Concat(letters);

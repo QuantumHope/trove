@@ -43,7 +43,7 @@ public sealed class GameBoardTests : BunitContext
     {
         var page = Render<Games>();
 
-        Assert.Equal("TO", page.Find("[data-vgame=zelda] .trove-vgame-initials").TextContent);
+        Assert.Equal("TK", page.Find("[data-vgame=zelda] .trove-vgame-initials").TextContent);
 
         page.Find("[data-vgame=hades] img").TriggerEvent("onerror", EventArgs.Empty);
         Assert.Equal("H", page.Find("[data-vgame=hades] .trove-vgame-initials").TextContent);

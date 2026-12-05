@@ -75,6 +75,7 @@ public sealed class GameRuleTests
     {
         Assert.Equal("WO", VideoGameFormat.Initials("The Witness Outer"));
         Assert.Equal("HI", VideoGameFormat.Initials("Hades II"));
+        Assert.Equal("LZ", VideoGameFormat.Initials("The Legend of Zelda: Tears of the Kingdom"));
         Assert.Equal("?", VideoGameFormat.Initials("!!"));
     }
 

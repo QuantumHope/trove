@@ -1278,6 +1278,8 @@ a.trove-steam-name:hover { color: var(--accent-blue); }
     border-bottom: 1px solid var(--border-subtle);
 }
 .trove-steam-row:last-child { border-bottom: 0; }
+/* The art's "thumb" area belongs to the board's cards; on the shelf it takes the row's first column like the rest. */
+.trove-steam-row .trove-vgame-art { grid-area: auto; }
 .trove-steam-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .trove-steam-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .trove-steam-on-board {
@@ -1305,6 +1307,7 @@ a.trove-steam-name:hover { color: var(--accent-blue); }
     .trove-steam-list { padding: 0 var(--space-xs); }
     .trove-steam-row { grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 6px var(--space-sm); }
     .trove-vgame-art.is-small { width: 72px; }
+    .trove-steam-row .trove-vgame-art { grid-row: span 2; }
     .trove-steam-row-actions { grid-column: 2; justify-content: flex-start; }
     .trove-steam-row .trove-button.is-small { min-height: 44px; padding: 0 var(--space-md); }
     .trove-steam-on-board { padding: 6px 10px; }
