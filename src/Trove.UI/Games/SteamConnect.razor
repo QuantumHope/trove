@@ -1,0 +1,114 @@
+@* Connecting a Steam profile: a link or ID, and whether games played on Steam come onto the board by themselves. Steam
+   needs a key in CORA first; without one the form says where it's set and waits. *@
+@inject IGameLibrary Library
+@using System.Text.Json
+
+<form class="trove-steam-connect" @onsubmit="ConnectAsync" @onsubmit:preventDefault aria-labelledby="@LabelledBy">
+    @if (!Status.KeySet)
+    {
+        <p class="trove-banner trove-steam-nokey" role="status">
+            <span>
+                Steam needs a key first. It's kept in CORA, under Admin → Modules → Trove.
+                @(Status.CanSetKey ? "" : "Ask CORA's admin to add one.")
+            </span>
+            @if (Status.CanSetKey)
+            {
+                <a class="trove-button is-small" href="@CoraLinks.Modules">Add the key in CORA</a>
+            }
+        </p>
+    }
+    <label class="trove-field is-url">
+        <span class="trove-field-label">Your Steam profile</span>
+        <input id="steam-profile" type="text" autocomplete="off" inputmode="url" spellcheck="false"
+               placeholder="steamcommunity.com/id/yourname, or a 17-digit ID" @bind="profile" @bind:event="oninput" maxlength="200" required @ref="profileInput" />
+    </label>
+    <label class="trove-check">
+        <input type="checkbox" @bind="pullIn" />
+        <span>Bring games I play onto the board</span>
+    </label>
+    <p class="trove-add-note">Steam shares your games only when your profile's Game details are Public. Paste the link from your profile page.</p>
+    @if (error is not null)
+    {
+        <p class="trove-field-error" role="alert">@error</p>
+    }
+    <div class="trove-form-actions">
+        @if (OnCancel.HasDelegate)
+        {
+            <button type="button" class="trove-button is-quiet" @onclick="OnCancel">Cancel</button>
+        }
+        <button type="submit" class="trove-button is-primary trove-steam-connect-submit" disabled="@(connecting || !Status.KeySet)">@(connecting ? "Connecting…" : "Connect")</button>
+    </div>
+</form>
+
+@code {
+    private string profile = "";
+    private bool pullIn = true;
+    private bool connecting;
+    private string? error;
+    private ElementReference profileInput;
+
+    [Parameter, EditorRequired] public SteamStatus Status { get; set; } = default!;
+
+    /// <summary>The profile connected; the answer carries the new status.</summary>
+    [Parameter] public EventCallback<ConnectSteamResult> OnConnected { get; set; }
+
+    /// <summary>Shows a Cancel button, for changing a profile that's already connected.</summary>
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    [Parameter] public string? LabelledBy { get; set; }
+
+    /// <summary>Puts the cursor in the profile box when the form opens.</summary>
+    [Parameter] public bool Focus { get; set; }
+
+    protected override void OnInitialized() => pullIn = Status.Connected ? Status.PullInPlayed : true;
+
+    private async Task ConnectAsync()
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(profile))
+        {
+            error = "Paste your Steam profile link or ID.";
+            return;
+        }
+
+        connecting = true;
+        try
+        {
+            var result = await Library.ConnectSteamAsync(new ConnectSteamRequest(profile.Trim(), pullIn));
+            if (result.Connected)
+            {
+                await OnConnected.InvokeAsync(result);
+            }
+            else
+            {
+                error = result.Error ?? "Steam didn't take that profile.";
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or HttpRequestException or InvalidOperationException)
+        {
+            error = ex.Message;
+        }
+        catch (JsonException)
+        {
+            error = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+        }
+        finally
+        {
+            connecting = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Focus && Status.KeySet)
+        {
+            try
+            {
+                await profileInput.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            {
+            }
+        }
+    }
+}

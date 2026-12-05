@@ -47,6 +47,7 @@ A new kind uses the words themselves, as board games do.
 | **Reading list** | Links you add, and posts from CORA's feeds that send to Trove | none | Day read, the same way | Shows whether CORA has read the page, and offers to send it |
 | **Books** | Open Library search, typed in, or a Goodreads or Audible import | 0.25 to 5 stars, any column | A read per finish | One book whatever the format; print, ebook and audiobook are ticks |
 | **Board games** | Wikidata search, or typed in | 0.25 to 5 stars, any column | none; plays carry their own days | Owned or wishlist; plays are progress |
+| **Video games** | Your Steam library, pulled in from the Steam shelf, or typed in | 0.25 to 5 stars, in progress or done | Day finished, set on Done, cleared on leaving Done | Steam's playtime on each card; typed games owned or wishlist |
 
 ### Full playthroughs
 
@@ -80,6 +81,28 @@ A new kind uses the words themselves, as board games do.
   the two are marked apart in Backlog.
 - Adding a game that was skipped puts it back in Backlog.
 
+### Video games
+
+- Connect a Steam profile under **Settings → Steam** (a profile link, a custom name or the 17-digit id). The module
+  reads the profile's games and playtime with the Steam key set in CORA's Admin (CORA's ADR-149). Steam shares them only
+  when the profile's **Game details** are public.
+- Every owned game lands on the **Steam shelf** (`/trove/library/games/steam`), not the board. The shelf sorts by most
+  played, recently played or name, and **Add** puts a game in Backlog (its menu offers Up next or In progress).
+- With **Bring games I play onto the board** on (the default), the first read moves games played in the last two weeks
+  to In progress, and later reads move a shelf game whose playtime went up. Their cards say "From Steam: you played it".
+  A game already on the board keeps its column; only its numbers change.
+- A Steam game is never removed, only sent back to the shelf. A game typed in with **+ Add** is owned or on the
+  wishlist, can be removed, and can't go to the shelf. A Steam game that leaves the owned list stays, marked.
+- A rating can only be given in progress or done. Moving into Done records the day finished; leaving Done clears it.
+- Disconnecting Steam forgets the profile and the shelf, and keeps the games already on the board.
+
+## Where you stopped
+
+A playthrough, an article and a book each keep one resume point in the module (CORA's ADR-150): seconds into a video,
+how far through an article, and a page, a percent or audiobook time for a book. The newest one wins whichever device
+saved it, and moving into Done or removing the item forgets it. Cards and Home's shelves show it ("45% read", "Page 112
+of 380", "4:12 in"). See [Saving and loading state](07-saving-and-loading-state.md#resume-points).
+
 ## Ratings
 
 Stars run from 0.25 to 5 in quarter steps (`StarRating` on both sides). Moving to Done opens the rating dialog; **No
@@ -94,12 +117,6 @@ whatever the item had before, so the module ends up where it started.
 
 > **Under review, not on `main` yet:**
 >
-> - **Video games** (`feat/steam-resume`). Connect a Steam profile in Settings; the module reads your library and
->   playtime with the key set in Admin (CORA's ADR-149). Owned games wait on a Steam shelf you pull them in from, and a
->   game played lately moves itself to In progress. Done keeps the day finished. A game you typed in can't go back to
->   the Steam shelf. The module side is merged in CORA.
-> - **Resume points on every device** (same branch). Where you stopped in a video, an article or a book is kept by the
->   module, newest wins, and Done forgets it (CORA's ADR-150). Today `main` keeps a video's spot only in the browser.
 > - **Movies and TV** (`feat/movies-tv`), from Wikidata for movies and TVmaze for shows, after TMDB's terms ruled it
 >   out. This branch needs a rebase on `main` before it can merge.
 > - **A real Library and a goal for every kind** (`feat/library-goals`).

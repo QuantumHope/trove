@@ -205,6 +205,11 @@ public sealed class PlaythroughBoardTests : BunitContext
 
         public List<(string, MoveRequest)> Moves { get; } = [];
 
+        /// <summary>When set, a move waits on it, like a slow network.</summary>
+        public TaskCompletionSource? MoveGate { get; set; }
+
+        public string? MoveFailure { get; set; }
+
         public Playthrough Video(string id) => videos[id];
 
         public void Start(string id, WatchState state, decimal? rating, DateOnly? watchedOn = null) =>
@@ -215,13 +220,23 @@ public sealed class PlaythroughBoardTests : BunitContext
                 ? Task.FromException<PlaythroughBoard>(new HttpRequestException(failure))
                 : Task.FromResult(new PlaythroughBoard([.. videos.Values], new SyncStatus(HasApiKey, ["@MKIceAndFire"], DateTimeOffset.UtcNow, null)));
 
-        public Task<Playthrough> MoveAsync(string videoId, MoveRequest request, CancellationToken cancellationToken = default)
+        public async Task<Playthrough> MoveAsync(string videoId, MoveRequest request, CancellationToken cancellationToken = default)
         {
             Moves.Add((videoId, request with { Today = null }));
             Assert.NotNull(request.Today);
+            if (MoveGate is { } gate)
+            {
+                await gate.Task;
+            }
+
+            if (MoveFailure is not null)
+            {
+                throw new HttpRequestException(MoveFailure);
+            }
+
             var v = videos[videoId];
             var (state, rating, watched) = PlaythroughRules.Move(v.State, v.Rating, v.WatchedOn, request, request.Today.Value);
-            return Task.FromResult(videos[videoId] = v with { State = state, Rating = rating, WatchedOn = watched });
+            return videos[videoId] = v with { State = state, Rating = rating, WatchedOn = watched };
         }
 
         public Task<Playthrough> RateAsync(string videoId, decimal? rating, CancellationToken cancellationToken = default) =>

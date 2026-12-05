@@ -55,7 +55,8 @@ flowchart TB
 | `ConnectionStatus` | singleton | Whether CORA answered last time, and how old the saved copy on screen is |
 | `HttpClient` | scoped | `CoraApiHandler` over `ConnectionHandler` over the browser's handler, based at `/trove/` |
 | `DesktopShell` | scoped | Whether the page is inside the desktop window |
-| `IPlaythroughLibrary`, `IArticleLibrary`, `IBookLibrary`, `IBoardGameShelf` | scoped | One HTTP client per kind |
+| `IPlaythroughLibrary`, `IArticleLibrary`, `IBookLibrary`, `IBoardGameShelf`, `IGameLibrary` | scoped | One HTTP client per kind; `IGameLibrary` also covers Steam |
+| `IResumeStore`, `ResumeSpots` | scoped | Resume points in CORA, and the helper that adds this device's label |
 | `ITroveSetup` | scoped | `api/setup` and setting CORA's address |
 | `IFrameChecker` | scoped | CORA's own `/web/frame-check` |
 
@@ -117,14 +118,14 @@ Each kind's page builds its own board, from a few shared parts in `Trove.UI/Boar
 
 - **Columns.** Backlog, Up next, In progress and Done side by side on a wide screen; Skipped joins them with **Show
   skipped**. On a phone the columns become tabs.
-- **Rows.** `PlaythroughRow`, `ArticleRow`, `BookRow` and `BoardGameRow` each show the item, its one next step (Up
-  next, Start, Mark done, Log play), a ✕ to skip while it sits in Backlog or Up next, and a ⋯ menu for the rest. On a
-  wide screen the actions sit on the right of the row; on a phone they shrink to a compact strip under it.
+- **Rows.** `PlaythroughRow`, `ArticleRow`, `BookRow`, `BoardGameRow` and `VideoGameRow` each show the item, its one
+  next step (Up next, Start, Mark done, Log play), a ✕ to skip while it sits in Backlog or Up next, and a ⋯ menu for the
+  rest. On a wide screen the actions sit on the right of the row; on a phone they shrink to a compact strip under it.
 - **`RowMenu`** is a real menu: arrow keys, Home and End move through it, Escape or a pick closes it and puts focus back
   on the ⋯ button (`menu.js`).
 - **`UndoToast`** shows a `Notice` for 8 seconds with **Undo**. A newer note isn't wiped by an older undo finishing.
-- **Ratings.** `RatingDialog` asks for stars when a playthrough or book moves to Done; `GameRatingDialog` does the same
-  for board games. Articles aren't rated. See [Kinds and the board](05-kinds-and-the-board.md).
+- **Ratings.** `RatingDialog` asks for stars when a playthrough, book or video game moves to Done; `GameRatingDialog`
+  does the same for board games. Articles aren't rated. See [Kinds and the board](05-kinds-and-the-board.md).
 
 ## Theming
 

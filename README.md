@@ -9,7 +9,7 @@ Part of the [HopeLab](https://github.com/QuantumHope/HopeLab) bench.
 
 Trove is only the app. Its data, the YouTube sync and the API live in CORA's Trove module (CORA ADR-126), and CORA
 serves this app at `/trove/`. So Trove works on any device that can reach CORA, signs in with CORA's sign-in, and
-needs no database of its own. Its settings (CORA's address, the YouTube key and the channel list) are kept by the module
+needs no database of its own. Its settings (CORA's address, the YouTube and Steam keys and the channel list) are kept by the module
 and changed in CORA under **Admin → Modules → Trove**. If the module doesn't know CORA's address yet, Trove asks CORA's
 admin for it when it starts, filled in with the site's own address. CORA's assistant can search the board too.
 
@@ -63,6 +63,29 @@ Each game has its own page listing its plays. CORA's Trove module keeps the shel
 ![Adding a board game](docs/screenshots/board-games-add.png)
 ![A board game's page](docs/screenshots/board-game.png)
 
+**Video games** (Library → Games, `/trove/library/games`) sit on the same five columns, with a rating and a finish day
+like the other kinds. Connect your Steam profile under **Settings → Steam** (paste your profile link or Steam ID) and
+CORA brings in every game you own with its playtime. They wait on the **Steam shelf**
+(`/trove/library/games/steam`), sorted by most played, recently played or name, until you add one to the board. With
+**Bring games I play onto the board** on, a shelf game you start playing moves to In progress by itself, and the card
+says so. Games not on Steam are typed in with **+ Add**, owned or wished for. Steam's own header art shows on each card,
+with the game's initials when there's none. Disconnecting keeps the games already on your board.
+
+![Games board](docs/screenshots/games.png)
+![Games board in the Light theme](docs/screenshots/games-light.png)
+![Games board in the WOPR theme](docs/screenshots/games-wopr.png)
+![The Steam shelf](docs/screenshots/steam-shelf.png)
+![Steam in Settings](docs/screenshots/settings-steam.png)
+![Games on a phone](docs/screenshots/games-phone.png)
+![The Steam shelf on a phone](docs/screenshots/steam-shelf-phone.png)
+
+**Picking up where you left off.** Trove keeps one spot per video, article and book in CORA, so any device carries on
+from the newest one. The player saves your place every 15 seconds while a video plays, and when you pause or leave,
+then offers **Pick up at 1:02:10 · from your phone** next time. Under an article, **Stopped at** and **Save spot**
+keep how far you got (cards show "45% read"). A book in progress has **Where you are…** in its menu, for a page, a
+percent or audiobook time (cards show "Page 112 of 380", "38%" or "4:12 in"). Home's shelf shows the same spots. Each
+spot says which kind of device saved it: the desktop window, a phone, or a browser. Finishing something forgets its spot.
+
 ## Desktop window
 
 `src/Trove.Desktop` is a desktop window for Trove, like the other HopeLab apps: it opens your CORA's `/trove/` in a
@@ -105,6 +128,17 @@ server and is never committed.
    YouTube before saving it and starts loading the channels. Or set `YouTube:ApiKey` in the `CORA.Trove` project's user
    secrets; a key saved in Admin takes its place.
 5. Add channels in the same card by @handle, channel link or a link to one of their videos.
+
+## Steam key
+
+CORA's Trove module reads Steam profiles with the Steam Web API, which needs a free key. Like the YouTube key, it stays
+on the CORA server.
+
+1. Sign in on [Steam's developer key page](https://steamcommunity.com/dev/apikey) and register a key (any domain name
+   will do).
+2. In CORA, open **Admin → Modules → Trove** and paste it into the Steam card.
+3. In Trove, open **Settings → Steam** and connect your profile. Steam shares your games only when the profile's
+   **Game details** are public.
 
 ## Build it
 

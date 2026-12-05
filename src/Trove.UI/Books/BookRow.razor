@@ -1,7 +1,8 @@
 @* One book as a row: its cover, title and author, then a line with the year and the formats you own, your rating, and
-   when you finished it. On the right, the same as every kind's row: the next step as one button, Skip (✕) while it's
-   still in Backlog or Up next, and the rest in the ⋯ menu: the other columns, Rate, which formats you own, the book on
-   Open Library, Skip and Remove. *@
+   when you finished it. A book in progress shows where you are ("Page 112 of 380"). On the right, the same as every
+   kind's row: the next step as one button, Skip (✕) while it's still in Backlog or Up next, and the rest in the ⋯ menu:
+   the other columns, Where you are (in progress only), Rate, which formats you own, the book on Open Library, Skip and
+   Remove. *@
 
 <article class="trove-row-item has-thumb trove-book" data-book="@Book.Id">
     <BookCover CoverId="Book.CoverId" Title="@Book.Title" />
@@ -10,6 +11,10 @@
         @if (Book.AuthorLine is { Length: > 0 } authors)
         {
             <p class="trove-book-author">@authors</p>
+        }
+        @if (Book.State == BookState.Reading && Spot is not null)
+        {
+            <p class="trove-book-spot"><span class="trove-spot">@Spot</span></p>
         }
         @if (Details().ToList() is { Count: > 0 } details)
         {
@@ -41,6 +46,10 @@
                 @foreach (var state in OtherMoves)
                 {
                     <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Book, state))">@($"Move to {state.Label()}")</button>
+                }
+                @if (Book.State == BookState.Reading)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-book-where" @onclick="() => OnSpot.InvokeAsync(Book)">Where you are…</button>
                 }
                 <button type="button" role="menuitem" class="trove-menu-item trove-book-rate" @onclick="() => OnRate.InvokeAsync(Book)">@(Book.Rating is null ? "Rate…" : "Change rating…")</button>
                 <hr class="trove-menu-divider" />
@@ -74,6 +83,12 @@
     [Parameter] public EventCallback<(Book Book, BookState State)> OnMove { get; set; }
 
     [Parameter] public EventCallback<Book> OnRate { get; set; }
+
+    /// <summary>Where you are, such as "Page 112 of 380", shown on a book in progress.</summary>
+    [Parameter] public string? Spot { get; set; }
+
+    /// <summary>Opens "Where you are" for the book.</summary>
+    [Parameter] public EventCallback<Book> OnSpot { get; set; }
 
     [Parameter] public EventCallback<(Book Book, BookFormat Format)> OnToggleOwned { get; set; }
 

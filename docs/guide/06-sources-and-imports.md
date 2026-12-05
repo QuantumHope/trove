@@ -98,13 +98,20 @@ contact.
 reads of the public API, and an answer is kept for 10 minutes. Wikidata knows fewer games than a hobby site, so the panel always
 offers typing the game in, and a failed lookup shows a message rather than an error.
 
+## Steam
+
+Steam's Web API needs a free key, pasted in CORA's **Admin → Modules → Trove** (CORA's ADR-149). Each account connects
+its own profile under **Settings → Steam**; without a key, that section says so and, for CORA's admin, links to the
+key's page. `SteamSyncWorker` wakes at most hourly and reads each connected profile not read within
+`Steam:SyncInterval` (24 hours), and **Sync now** (on the Steam shelf or in Settings) reads it straight away. A read brings the owned
+games, their playtime and when each was last played, and Steam's own header art shows on each card (the game's
+initials when it won't load). If Steam refuses the key, can't be reached, or keeps the profile's games private, the
+shelf says so in a sentence. Sources shows whether Steam is connected and links to the shelf.
+
 ## Sources still to come
 
 > **Under review, not on `main` yet:**
 >
-> - **Steam** (`feat/steam-resume`). `SteamSyncWorker` wakes hourly and reads each connected profile's games and
->   playtime once a day, with the key set in Admin (CORA's ADR-149). The module side is merged in CORA; the screens
->   aren't on Trove's `main`.
 > - **Movies and TV** (`feat/movies-tv`), from Wikidata for movies and TVmaze for shows.
 
 Next: [Saving and loading state](07-saving-and-loading-state.md).

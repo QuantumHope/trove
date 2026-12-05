@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Trove.Core.Books;
+using Trove.Core.Resume;
 using Trove.UI.Pages;
 
 namespace Trove.Tests;
@@ -27,13 +28,169 @@ internal sealed class MovableClock(DateTimeOffset now) : TimeProvider
 
 public sealed class BookBoardTests : BunitContext
 {
+    private static readonly DateTimeOffset Earlier = new(2026, 12, 2, 21, 0, 0, TimeSpan.Zero);
+
     private readonly FakeBookLibrary library = new();
+    private readonly FakeResumeStore spots;
 
     public BookBoardTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton<TimeProvider>(new DecemberClock());
         Services.AddSingleton<IBookLibrary>(library);
+        spots = Services.AddFakeResume();
+    }
+
+    private void DuneHasPages(int pages)
+    {
+        var index = library.Books.FindIndex(b => b.Id == "dune");
+        library.Books[index] = library.Books[index] with { Pages = pages };
+    }
+
+    private static void WhereYouAre(IRenderedComponent<Books> page, string id)
+    {
+        page.Find($"[data-book={id}] .trove-menu-button").Click();
+        page.Find($"[data-book={id}] .trove-book-where").Click();
+    }
+
+    [Fact]
+    public void A_book_in_progress_shows_where_you_are_and_a_finished_one_doesnt()
+    {
+        DuneHasPages(380);
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+        spots.Put(new ResumePoint(ResumeKind.Book, "hobbit", ResumeUnit.Percent, 90, Earlier, "phone"));
+
+        var page = Render<Books>();
+
+        Assert.Equal("Page 112 of 380", page.Find("[data-book=dune] .trove-spot").TextContent);
+        Assert.Empty(page.FindAll("[data-book=hobbit] .trove-spot"));
+    }
+
+    [Fact]
+    public void Where_you_are_is_offered_only_for_a_book_in_progress()
+    {
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-menu-button").Click();
+        Assert.NotNull(page.Find("[data-book=dune] .trove-book-where"));
+        page.Find("[data-book=hobbit] .trove-menu-button").Click();
+        Assert.Empty(page.FindAll("[data-book=hobbit] .trove-book-where"));
+    }
+
+    [Fact]
+    public void A_page_is_kept_in_cora_shown_on_the_card_and_undo_takes_it_back()
+    {
+        DuneHasPages(380);
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+
+        Assert.Equal("of 380", page.Find(".trove-spot-dialog .trove-spot-of").TextContent);
+        page.Find("#spot-value").Input("112");
+        page.Find(".trove-spot-form").Submit();
+
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Book, "dune", ResumeUnit.Page, 112m, "browser"),
+            (save.Kind, save.ItemId, save.Request.Unit, save.Request.Value, save.Request.Device));
+        Assert.Empty(page.FindAll(".trove-spot-dialog"));
+        Assert.Equal("Page 112 of 380", page.Find("[data-book=dune] .trove-spot").TextContent);
+        Assert.Contains("Dune: Page 112 of 380", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal((ResumeKind.Book, "dune"), spots.Deletes.Last());
+        Assert.Empty(page.FindAll("[data-book=dune] .trove-spot"));
+    }
+
+    [Theory]
+    [InlineData("Percent", "38", ResumeUnit.Percent, 38, "38%")]
+    [InlineData("Seconds", "4:12", ResumeUnit.Seconds, 15_120, "4:12 in")]
+    [InlineData("Page", "1,200", ResumeUnit.Page, 1_200, "Page 1,200")]
+    public void A_percent_or_audiobook_time_is_kept_too(string tab, string typed, ResumeUnit unit, int value, string shown)
+    {
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+
+        page.Find($".trove-spot-units [data-unit={tab}]").Click();
+        page.Find("#spot-value").Input(typed);
+        page.Find(".trove-spot-form").Submit();
+
+        Assert.Equal((unit, (decimal)value), (spots.Saves.Single().Request.Unit, spots.Saves.Single().Request.Value));
+        Assert.Equal(shown, page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
+
+    [Theory]
+    [InlineData("Seconds", "4.12", "Use hours and minutes, such as 4:12.")]
+    [InlineData("Page", "0", "A page is between 1 and 100,000.")]
+    [InlineData("Page", "12.5", "Type a whole page.")]
+    [InlineData("Percent", "140", "A percent is between 0 and 100.")]
+    [InlineData("Percent", "", "Type the percent.")]
+    public void A_spot_that_cant_be_kept_says_why_and_saves_nothing(string tab, string typed, string problem)
+    {
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+
+        page.Find($".trove-spot-units [data-unit={tab}]").Click();
+        page.Find("#spot-value").Input(typed);
+        page.Find(".trove-spot-form").Submit();
+
+        Assert.Equal(problem, page.Find(".trove-spot-dialog [role=alert]").TextContent);
+        Assert.Empty(spots.Saves);
+    }
+
+    [Fact]
+    public void The_dialog_opens_on_the_spot_you_have_and_can_clear_it_with_an_undo()
+    {
+        var spot = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Seconds, 15_120, Earlier, "phone");
+        spots.Put(spot);
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+
+        Assert.Equal("true", page.Find(".trove-spot-units [data-unit=Seconds]").GetAttribute("aria-pressed"));
+        Assert.Equal("false", page.Find(".trove-spot-units [data-unit=Page]").GetAttribute("aria-pressed"));
+        Assert.Empty(page.FindAll(".trove-spot-units [role=radio]"));
+        Assert.Equal("4:12", page.Find("#spot-value").GetAttribute("value"));
+        page.Find(".trove-spot-clear").Click();
+
+        Assert.Null(spots.Find(ResumeKind.Book, "dune"));
+        Assert.Empty(page.FindAll("[data-book=dune] .trove-spot"));
+        Assert.Contains("Cleared your spot in Dune", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(spot, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("4:12 in", page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
+
+    [Fact]
+    public void A_newer_spot_from_another_device_stands_and_says_so()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 200, new DateTimeOffset(2026, 12, 3, 18, 0, 0, TimeSpan.Zero), "phone"));
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+
+        page.Find("#spot-value").Input("150");
+        page.Find(".trove-spot-form").Submit();
+
+        Assert.Equal("Page 200", page.Find("[data-book=dune] .trove-spot").TextContent);
+        Assert.Contains("A newer spot was already saved for Dune: Page 200 · from your phone", page.Find(".trove-undo").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Finishing_a_book_drops_its_spot_and_undo_brings_it_back()
+    {
+        var spot = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone");
+        spots.Put(spot);
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-book-forward").Click();
+        page.FindAll(".trove-dialog-actions button").Single(b => b.TextContent == "No rating").Click();
+        Assert.Empty(page.FindAll("[data-book=dune] .trove-spot"));
+
+        page.Find(".trove-undo button").Click();
+
+        var save = spots.Saves.Single();
+        Assert.Equal((112m, Earlier, "phone"), (save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.Equal("Page 112", page.Find("[data-book=dune] .trove-spot").TextContent);
     }
 
     [Fact]
@@ -119,6 +276,23 @@ public sealed class BookBoardTests : BunitContext
         var back = library.Books.Single(b => b.Title == "No Date Read");
         Assert.Equal(BookState.Done, back.State);
         Assert.Empty(back.Reads);
+    }
+
+    [Fact]
+    public void Undoing_a_remove_brings_the_spot_back_on_the_book_as_it_comes_back()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-menu-button").Click();
+        page.Find("[data-book=dune] .trove-book-remove").Click();
+        page.Find(".trove-undo button").Click();
+
+        var back = library.Books.Single(b => b.Title == "Dune");
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Book, back.Id, ResumeUnit.Page, 112m, Earlier, "phone"),
+            (save.Kind, save.ItemId, save.Request.Unit, save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.StartsWith("Page 112", page.Find($"[data-book={back.Id}] .trove-spot").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -295,6 +469,71 @@ public sealed class BookBoardTests : BunitContext
         Assert.Equal(["library/books/import?from=goodreads", "library/books/import?from=audible"],
             page.FindAll(".trove-book-start a").Select(a => a.GetAttribute("href")));
     }
+
+    [Fact]
+    public void The_board_shows_before_the_spots_arrive()
+    {
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+
+        var page = Render<Books>();
+
+        Assert.NotEmpty(page.FindAll("[data-book=dune]"));
+        Assert.Empty(page.FindAll("[data-book=dune] .trove-spot"));
+
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Equal("Page 112", page.Find("[data-book=dune] .trove-spot").TextContent));
+    }
+
+    [Fact]
+    public void Undoing_a_first_spot_leaves_a_newer_one_saved_meanwhile_on_another_device()
+    {
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find("#spot-value").Input("150");
+        page.Find(".trove-spot-form").Submit();
+
+        var newer = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 200, new DateTimeOffset(2026, 12, 3, 18, 0, 0, TimeSpan.Zero), "phone");
+        spots.Put(newer);
+        page.Find(".trove-undo button").Click();
+
+        Assert.Empty(spots.Deletes);
+        Assert.Equal(newer, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 200", page.Find("[data-book=dune] .trove-spot").TextContent);
+        Assert.Equal("A newer spot was saved for Dune meanwhile, so it stays: Page 200 · from your phone", page.Find("[role=alert] span").TextContent);
+    }
+
+    [Fact]
+    public void Undoing_an_edit_puts_the_old_spot_back_when_nothing_newer_came()
+    {
+        var old = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone");
+        spots.Put(old);
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find("#spot-value").Input("150");
+        page.Find(".trove-spot-form").Submit();
+
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(old, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 112", page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
+
+    [Fact]
+    public void Undoing_a_clear_leaves_a_spot_saved_meanwhile_on_another_device()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+        var page = Render<Books>();
+        WhereYouAre(page, "dune");
+        page.Find(".trove-spot-clear").Click();
+
+        var newer = new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 200, new DateTimeOffset(2026, 12, 3, 18, 0, 0, TimeSpan.Zero), "phone");
+        spots.Put(newer);
+        page.Find(".trove-undo button").Click();
+
+        Assert.Equal(newer, spots.Find(ResumeKind.Book, "dune"));
+        Assert.Equal("Page 200", page.Find("[data-book=dune] .trove-spot").TextContent);
+    }
 }
 
 public sealed class ImportBooksTests : BunitContext
@@ -446,4 +685,18 @@ public sealed class HttpBookLibraryTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
+}
+
+public sealed class BookSpotNumberTests
+{
+    [Theory]
+    [InlineData("1,200", ResumeUnit.Page, "1200")]
+    [InlineData("1.200", ResumeUnit.Page, "1200")]
+    [InlineData("12,345", ResumeUnit.Page, "12345")]
+    [InlineData("112", ResumeUnit.Page, "112")]
+    [InlineData("12.5", ResumeUnit.Page, "12.5")]
+    [InlineData("37,5%", ResumeUnit.Percent, "37.5")]
+    [InlineData("38 %", ResumeUnit.Percent, "38")]
+    public void A_page_drops_thousands_separators_and_a_percent_takes_a_decimal_comma(string typed, ResumeUnit unit, string number) =>
+        Assert.Equal(number, Trove.UI.Books.BookSpotDialog.SpotNumber(typed, unit));
 }

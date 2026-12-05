@@ -14,7 +14,5 @@ module's code lives there. This list links to them rather than copying them, so 
 | [ADR-149](https://github.com/QuantumHope/CORA/blob/main/docs/adr/ADR-149-trove-reads-steam-libraries-and-playtime-with-the-owners-steam-web-api-key.md) | Trove reads Steam libraries and playtime with the owner's Steam Web API key. |
 | [ADR-150](https://github.com/QuantumHope/CORA/blob/main/docs/adr/ADR-150-trove-keeps-resume-points-in-the-module-newest-wins.md) | Trove keeps resume points in the module; newest wins. |
 
-ADR-149 and ADR-150 are merged in CORA, but Trove's screens for them are still under review.
-
 A decision that is only about this app, with nothing for the module, goes in this folder in a series of its own,
 TR-001, TR-002 and on, as Tableside does with TS-001, so it never shares a number with CORA's. There are none yet.

@@ -1,4 +1,6 @@
 @page "/sources"
+@inject IGameLibrary Games
+@inject TimeProvider Time
 
 <PageTitle>Sources · Trove</PageTitle>
 
@@ -8,18 +10,19 @@
 <section class="trove-list">
     @foreach (var source in Planned)
     {
-        <div class="trove-card trove-row">
+        var shown = source.Name == "Steam" ? SteamSource() : source;
+        <div class="trove-card trove-row" data-source="@shown.Name">
             <div>
-                <h2>@source.Name</h2>
-                <p>@source.What</p>
+                <h2>@shown.Name</h2>
+                <p>@shown.What</p>
             </div>
-            @if (source.Href is { } href)
+            @if (shown.Href is { } href)
             {
-                <a class="trove-pill is-link" href="@href">@source.LinkLabel</a>
+                <a class="trove-pill is-link" href="@href">@shown.LinkLabel</a>
             }
             else
             {
-                <span class="trove-pill">Not set up yet</span>
+                <span class="trove-pill">@(shown.LinkLabel ?? "Not set up yet")</span>
             }
         </div>
     }
@@ -27,6 +30,9 @@
 
 @code {
     private sealed record Source(string Name, string What, string? Href = null, string? LinkLabel = null);
+
+    private SteamStatus? steam;
+    private bool steamChecked;
 
     private static readonly Source[] Planned =
     [
@@ -38,4 +44,30 @@
         new("Steam", "Games you own and hours played."),
         new("Reading list", "Links you save, kept in CORA's Trove module.", "library/articles", "Reading list"),
     ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            steam = await Games.GetSteamAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // The row stays as it reads before Steam is set up.
+        }
+
+        steamChecked = true;
+    }
+
+    private Source SteamSource() => steam switch
+    {
+        null when !steamChecked => new("Steam", "Games you own and hours played.", LinkLabel: "Checking…"),
+        null => new("Steam", "Games you own and hours played."),
+        { Connected: true } s => new("Steam",
+            $"Games you own and hours played, from {(s.PersonaName is { Length: > 0 } name ? name : "your profile")}. {Trove.UI.Games.VideoGameFormat.Synced(s.LastSyncedAt, Time.GetUtcNow())}.",
+            "library/games/steam", "Steam shelf"),
+        { KeySet: true } => new("Steam", "Games you own and hours played. Connect your profile to bring them in.", "library/games/steam", "Connect"),
+        { CanSetKey: true } => new("Steam", "Games you own and hours played. Steam needs a key in CORA first.", CoraLinks.Modules, "Add the key"),
+        _ => new("Steam", "Games you own and hours played. Steam needs a key, which CORA's admin adds.", LinkLabel: "Needs a key"),
+    };
 }

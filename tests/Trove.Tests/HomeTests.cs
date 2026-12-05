@@ -11,6 +11,8 @@ public sealed class HomeTests : BunitContext
     private readonly PlaythroughBoardTests.FakeLibrary videos = new();
     private readonly ArticleBoardTests.FakeLibrary articles = new();
     private readonly FakeBookLibrary books = new();
+    private readonly FakeGameLibrary games = new();
+    private readonly FakeResumeStore resume;
 
     public HomeTests()
     {
@@ -18,6 +20,20 @@ public sealed class HomeTests : BunitContext
         Services.AddSingleton<IPlaythroughLibrary>(videos);
         Services.AddSingleton<IArticleLibrary>(articles);
         Services.AddSingleton<IBookLibrary>(books);
+        Services.AddSingleton<Trove.Core.Games.IGameLibrary>(games);
+        Services.AddSingleton(TimeProvider.System);
+        resume = Services.AddFakeResume();
+    }
+
+    [Fact]
+    public void The_games_shelf_shows_games_in_progress_then_up_next()
+    {
+        var page = Render<Home>();
+
+        Assert.Equal(["hades", "zelda"], page.FindAll("a[data-vgame]").Select(a => a.GetAttribute("data-vgame")));
+        Assert.Contains("In progress · 12.5 h played", page.Find("[data-vgame=hades]").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Up next", page.Find("[data-vgame=zelda]").TextContent, StringComparison.Ordinal);
+        Assert.Equal("library/games", page.Find("[data-vgame=hades]").GetAttribute("href"));
     }
 
     [Fact]
@@ -41,6 +57,18 @@ public sealed class HomeTests : BunitContext
     }
 
     [Fact]
+    public void The_shelves_say_where_you_stopped_from_cora()
+    {
+        videos.Start("a", WatchState.InProgress, null);
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Playthrough, "a", Trove.Core.Resume.ResumeUnit.Seconds, 3_730, DateTimeOffset.UtcNow, "phone"));
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Book, "dune", Trove.Core.Resume.ResumeUnit.Page, 112, DateTimeOffset.UtcNow, "phone"));
+        var page = Render<Home>();
+
+        page.WaitForAssertion(() => Assert.Contains("Resume at 1:02:10", page.Find("[data-video=a]").TextContent, StringComparison.Ordinal));
+        Assert.Contains("Page 112 · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_shelf_with_nothing_on_it_says_how_to_fill_it()
     {
         var page = Render<Home>();
@@ -59,6 +87,20 @@ public sealed class HomeTests : BunitContext
 
         Assert.Contains("turned off in CORA", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
         Assert.NotNull(page.Find("[data-article=saved]"));
+    }
+
+    [Fact]
+    public void The_shelves_show_before_the_spots_arrive()
+    {
+        resume.ListGate = new TaskCompletionSource();
+        resume.Put(new Trove.Core.Resume.ResumePoint(Trove.Core.Resume.ResumeKind.Book, "dune", Trove.Core.Resume.ResumeUnit.Page, 112, DateTimeOffset.UtcNow, "phone"));
+
+        var page = Render<Home>();
+
+        Assert.Contains("In progress · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal);
+
+        page.InvokeAsync(() => resume.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Contains("Page 112 · Frank Herbert", page.Find("[data-book=dune]").TextContent, StringComparison.Ordinal));
     }
 }
 

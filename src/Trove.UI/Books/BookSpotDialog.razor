@@ -1,0 +1,216 @@
+@using System.Globalization
+
+@* "Where you are" in a book: a page (with "of 380" when the book's length is known), a percent for an ebook, or the
+   time into an audiobook as h:mm. One spot per book, kept in CORA, so any device shows it. *@
+
+<div class="trove-dialog-backdrop" @onclick="Cancel">
+    <div class="trove-dialog trove-card trove-spot-dialog" role="dialog" aria-modal="true" aria-labelledby="trove-spot-title"
+         @onclick:stopPropagation="true" @onkeydown="OnKey">
+        <div>
+            <h2 id="trove-spot-title">Where you are</h2>
+            <p class="trove-dialog-video">@Book.Title</p>
+        </div>
+
+        <form class="trove-spot-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <div class="trove-segmented trove-spot-units" role="group" aria-label="Keep it as">
+                @foreach (var option in Units)
+                {
+                    <button type="button" aria-pressed="@(unit == option ? "true" : "false")"
+                            class="trove-segment @(unit == option ? "is-on" : "")" data-unit="@option" @onclick="() => Pick(option)">@UnitLabel(option)</button>
+                }
+            </div>
+
+            <div class="trove-field">
+                <label for="spot-value">@FieldLabel</label>
+                <div class="trove-spot-input">
+                    <input id="spot-value" type="text" inputmode="@(unit == ResumeUnit.Seconds ? "text" : "decimal")" autocomplete="off"
+                           placeholder="@Placeholder" @bind="text" @bind:event="oninput" @ref="input"
+                           aria-invalid="@(problem is null ? "false" : "true")" aria-describedby="spot-hint" />
+                    @if (Suffix is { } suffix)
+                    {
+                        <span class="trove-spot-of">@suffix</span>
+                    }
+                </div>
+                @if (problem is not null)
+                {
+                    <p id="spot-hint" class="trove-form-error" role="alert">@problem</p>
+                }
+                else
+                {
+                    <p id="spot-hint" class="trove-field-hint">@Hint</p>
+                }
+            </div>
+
+            <div class="trove-dialog-actions">
+                @if (Current is not null)
+                {
+                    <button type="button" class="trove-button is-quiet trove-spot-clear" @onclick="() => OnClear.InvokeAsync()">Clear spot</button>
+                }
+                <button type="button" class="trove-button is-quiet" @onclick="Cancel">Cancel</button>
+                <button type="submit" class="trove-button is-primary trove-spot-save">Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@code {
+    private static readonly ResumeUnit[] Units = [ResumeUnit.Page, ResumeUnit.Percent, ResumeUnit.Seconds];
+
+    private ResumeUnit unit;
+    private string text = "";
+    private string? problem;
+    private ElementReference input;
+    private bool focus = true;
+
+    [Parameter, EditorRequired] public Book Book { get; set; } = default!;
+
+    /// <summary>The spot it already has, if any.</summary>
+    [Parameter] public ResumePoint? Current { get; set; }
+
+    [Parameter] public EventCallback<(ResumeUnit Unit, decimal Value)> OnSave { get; set; }
+
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Current is { } spot)
+        {
+            unit = spot.Unit;
+            text = unit switch
+            {
+                ResumeUnit.Seconds => ResumeFormat.HoursMinutes(spot.Value),
+                _ => spot.Value.ToString("0.##", CultureInfo.InvariantCulture),
+            };
+        }
+        else
+        {
+            // Someone who owns only the audiobook is most likely listening.
+            unit = Book.Owned is [BookFormat.Audiobook] ? ResumeUnit.Seconds : ResumeUnit.Page;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focus)
+        {
+            focus = false;
+            try
+            {
+                await input.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException)
+            {
+            }
+        }
+    }
+
+    private static string UnitLabel(ResumeUnit unit) => unit switch
+    {
+        ResumeUnit.Page => "Page",
+        ResumeUnit.Percent => "Percent",
+        _ => "Audiobook time",
+    };
+
+    private string FieldLabel => unit switch
+    {
+        ResumeUnit.Page => "Page",
+        ResumeUnit.Percent => "How far in",
+        _ => "Time in",
+    };
+
+    private string Placeholder => unit switch
+    {
+        ResumeUnit.Page => "112",
+        ResumeUnit.Percent => "38",
+        _ => "4:12",
+    };
+
+    private string? Suffix => unit switch
+    {
+        ResumeUnit.Page when Book.Pages is { } pages => $"of {pages.ToString("N0", CultureInfo.InvariantCulture)}",
+        ResumeUnit.Percent => "%",
+        ResumeUnit.Seconds => "h:mm",
+        _ => null,
+    };
+
+    private string Hint => unit switch
+    {
+        ResumeUnit.Page => "The page you're on.",
+        ResumeUnit.Percent => "Your ebook reader shows this, often at the bottom.",
+        _ => "Hours and minutes, such as 4:12.",
+    };
+
+    private void Pick(ResumeUnit option)
+    {
+        if (option != unit)
+        {
+            unit = option;
+            text = "";
+            problem = null;
+            focus = true;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        problem = Check(out var value);
+        if (problem is null)
+        {
+            await OnSave.InvokeAsync((unit, value));
+        }
+    }
+
+    // Why what's typed can't be kept, or null with the value to keep.
+    private string? Check(out decimal value)
+    {
+        value = 0;
+        var typed = text.Trim();
+        if (typed.Length == 0)
+        {
+            return unit == ResumeUnit.Seconds ? "Type how far in you are, such as 4:12." : $"Type the {(unit == ResumeUnit.Page ? "page" : "percent")}.";
+        }
+
+        if (unit == ResumeUnit.Seconds)
+        {
+            if (ResumeRules.ParseHoursMinutes(typed) is not { } seconds)
+            {
+                return "Use hours and minutes, such as 4:12.";
+            }
+
+            value = seconds;
+        }
+        else
+        {
+            var number = SpotNumber(typed, unit);
+            if (!decimal.TryParse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
+            {
+                return unit == ResumeUnit.Page ? "Type the page as a number." : "Type the percent as a number, such as 38.";
+            }
+
+            if (unit == ResumeUnit.Page && decimal.Truncate(value) != value)
+            {
+                return "Type a whole page.";
+            }
+        }
+
+        return ResumeRules.Problem(unit, value);
+    }
+
+    // The number as typed, ready to parse. A page has no decimals, so a comma or a point there is a thousands
+    // separator ("1,200"); in a percent a comma is a decimal comma ("37,5").
+    internal static string SpotNumber(string typed, ResumeUnit unit)
+    {
+        var number = typed.TrimEnd('%').Trim();
+        return unit == ResumeUnit.Page
+            ? System.Text.RegularExpressions.Regex.IsMatch(number, @"^[0-9]{1,3}([,.\u00a0 ][0-9]{3})+$")
+                ? new string([.. number.Where(char.IsAsciiDigit)])
+                : number
+            : number.Replace(',', '.');
+    }
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? Cancel() : Task.CompletedTask;
+}

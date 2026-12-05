@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Trove.Core.Articles;
+using Trove.Core.Resume;
 using Trove.UI.Pages;
 
 namespace Trove.Tests;
@@ -9,12 +10,63 @@ public sealed class ArticleBoardTests : BunitContext
     private static readonly DateTimeOffset Added = DateTimeOffset.Parse("2026-11-20T12:00:00Z");
 
     private readonly FakeLibrary library = new();
+    private readonly FakeResumeStore spots;
 
     public ArticleBoardTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IArticleLibrary>(library);
+        spots = Services.AddFakeResume();
+    }
+
+    [Fact]
+    public void An_article_in_progress_shows_how_far_you_got()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        spots.Put(new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone"));
+        spots.Put(new ResumePoint(ResumeKind.Article, "saved", ResumeUnit.Percent, 10, Added, "phone"));
+
+        var page = Render<Articles>();
+
+        Assert.Equal("45% read", page.Find("[data-article=reading] .trove-spot").TextContent);
+        Assert.Empty(page.FindAll("[data-article=saved] .trove-spot"));
+    }
+
+    [Fact]
+    public void Finishing_an_article_drops_its_spot_and_undo_brings_it_back()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        var spot = new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone");
+        spots.Put(spot);
+        var page = Render<Articles>();
+
+        Menu(page, "reading");
+        page.Find("[data-article=reading] .trove-article-forward").Click();
+        Assert.Empty(page.FindAll("[data-article=reading] .trove-spot"));
+
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        var save = spots.Saves.Single();
+        Assert.Equal((45m, Added, "phone"), (save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.Equal("45% read", page.Find("[data-article=reading] .trove-spot").TextContent);
+    }
+
+    [Fact]
+    public void Undo_after_remove_brings_the_spot_back_on_the_saved_again_article()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        spots.Put(new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone"));
+        var page = Render<Articles>();
+
+        Menu(page, "reading");
+        page.Find("[data-article=reading] .trove-article-remove").Click();
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        // Saved again under a new id, with the spot's own time and device.
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Article, "new", 45m, Added, "phone"), (save.Kind, save.ItemId, save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.Equal("45% read", page.Find("[data-article=new] .trove-spot").TextContent);
     }
 
     [Fact]
@@ -538,12 +590,20 @@ public sealed class ArticleBoardTests : BunitContext
         public Task<Article> MoveAsync(string id, MoveArticleRequest request, CancellationToken cancellationToken = default)
         {
             Moves.Add((id, request));
-            var moved = articles.Single(a => a.Id == id) with
+            var moved = (Extra?.Id == id ? Extra : articles.Single(a => a.Id == id)) with
             {
                 State = request.State,
                 ReadOn = request.State == ReadState.Done ? request.Today : null,
             };
-            articles[articles.FindIndex(a => a.Id == id)] = moved;
+            if (Extra?.Id == id)
+            {
+                Extra = moved;
+            }
+            else
+            {
+                articles[articles.FindIndex(a => a.Id == id)] = moved;
+            }
+
             return Task.FromResult(moved);
         }
 
@@ -572,5 +632,21 @@ public sealed class ArticleBoardTests : BunitContext
             articles.RemoveAll(a => a.Id == id);
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public void The_list_shows_before_the_spots_arrive()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        spots.ListGate = new TaskCompletionSource();
+        spots.Put(new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone"));
+
+        var page = Render<Articles>();
+
+        Assert.NotEmpty(page.FindAll("[data-article=reading]"));
+        Assert.Empty(page.FindAll("[data-article=reading] .trove-spot"));
+
+        page.InvokeAsync(() => spots.ListGate.SetResult());
+        page.WaitForAssertion(() => Assert.Equal("45% read", page.Find("[data-article=reading] .trove-spot").TextContent));
     }
 }
