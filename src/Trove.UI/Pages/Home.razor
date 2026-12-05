@@ -5,13 +5,14 @@
 @inject IBookLibrary BookLibrary
 @inject IMoviesTvBoard Screen
 @inject TimeProvider Time
+@inject IGameLibrary GameLibrary
 @inject IJSRuntime JS
+@inject ResumeSpots Spots
 @using System.Text.Json
 @using Trove.Core.MoviesTv
 
 @* Home is a shelf per kind of thing, each holding what's in progress and then what's up next, so tonight's pick is one
-   tap away. Each shelf loads on its own: one that can't reach CORA says so without hiding the other. Kinds that
-   aren't set up yet share one line pointing at Sources. *@
+   tap away. Each shelf loads on its own: one that can't reach CORA says so without hiding the others. *@
 
 <PageTitle>Trove</PageTitle>
 
@@ -91,7 +92,7 @@
                     <a class="trove-shelf-item is-article" href="@("library/articles/read/" + Uri.EscapeDataString(article.Id))" data-article="@article.Id">
                         <span class="trove-shelf-site">@article.Site</span>
                         <span class="trove-shelf-title">@article.Title</span>
-                        <span class="trove-shelf-meta">@article.State.Label()</span>
+                        <span class="trove-shelf-meta">@ArticleLine(article)</span>
                     </a>
                 </li>
             }
@@ -128,7 +129,44 @@
                     <a class="trove-shelf-item is-book" href="library/books" data-book="@book.Id">
                         <BookCover CoverId="book.CoverId" Title="@book.Title" />
                         <span class="trove-shelf-title">@book.Title</span>
-                        <span class="trove-shelf-meta">@(book.State == BookState.Reading ? "In progress" : "Up next")@(book.AuthorLine.Length > 0 ? $" · {book.AuthorLine}" : "")</span>
+                        <span class="trove-shelf-meta">@BookLine(book)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="trove-shelf" aria-labelledby="shelf-games">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-games">Games @if (games is { Count: > 0 }) {<span class="trove-count-pill">@games.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/games">See all</a>
+    </div>
+    @if (gameError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your games didn't load. @gameError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadGamesAsync">Try again</button>
+        </div>
+    }
+    else if (games is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (games.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/games">Add a game</a> or <a href="library/games/steam">bring in your Steam games</a>.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var game in games)
+            {
+                <li @key="game.Id">
+                    <a class="trove-shelf-item is-vgame" href="library/games" data-vgame="@game.Id">
+                        <GameArt Url="@game.ImageUrl" Name="@game.Name" />
+                        <span class="trove-shelf-title">@game.Name</span>
+                        <span class="trove-shelf-meta">@GameLine(game)</span>
                     </a>
                 </li>
             }
@@ -173,11 +211,6 @@
     }
 </section>
 
-<section class="trove-shelf is-later" aria-labelledby="shelf-later">
-    <h2 id="shelf-later" class="trove-shelf-later-title">Games</h2>
-    <p>These shelves fill in as each source is set up. <a href="sources">See sources</a></p>
-</section>
-
 @code {
     private List<Playthrough>? videos;
     private List<Article>? articles;
@@ -191,7 +224,73 @@
     private bool readResume;
     private IJSObjectReference? player;
 
-    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync(), LoadScreenAsync());
+    private List<VideoGame>? games;
+    private string? gameError;
+
+    // Where you stopped in each thing, from CORA, so the shelf says the same on every device.
+    private Dictionary<(ResumeKind Kind, string ItemId), ResumePoint> spots = [];
+
+    // Each shelf shows as soon as its own answer comes, and the spots fill in when theirs does, so one slow request
+    // holds up nothing else.
+    protected override Task OnInitializedAsync() =>
+        Task.WhenAll(Shown(LoadSpotsAsync()), Shown(LoadVideosAsync()), Shown(LoadArticlesAsync()), Shown(LoadBooksAsync()), Shown(LoadGamesAsync()), Shown(LoadScreenAsync()));
+
+    private async Task Shown(Task loading)
+    {
+        await loading;
+        StateHasChanged();
+    }
+
+    private bool spotsLoaded;
+
+    private async Task LoadSpotsAsync()
+    {
+        spots = await Spots.AllAsync();
+        spotsLoaded = true;
+    }
+
+    private ResumePoint? Spot(ResumeKind kind, string id) => spots.GetValueOrDefault((kind, id));
+
+    private string ArticleLine(Article article) =>
+        article.State == ReadState.Reading && Spot(ResumeKind.Article, article.Id) is { Unit: ResumeUnit.Percent } spot
+            ? $"In progress · {ResumeFormat.Article(spot.Value)}"
+            : article.State.Label();
+
+    private string BookLine(Book book)
+    {
+        var where = book.State == BookState.Reading
+            ? Spot(ResumeKind.Book, book.Id) is { } spot ? ResumeFormat.Book(spot.Unit, spot.Value, book.Pages) : "In progress"
+            : "Up next";
+        return book.AuthorLine.Length > 0 ? $"{where} · {book.AuthorLine}" : where;
+    }
+
+    private async Task LoadGamesAsync()
+    {
+        gameError = null;
+        try
+        {
+            var board = await GameLibrary.GetBoardAsync();
+            // In progress first, most recently played; then up next by name.
+            games =
+            [
+                .. board.Games.Where(g => g.State == VideoGameState.InProgress).OrderByDescending(g => g.LastPlayedAt ?? g.AddedAt),
+                .. board.Games.Where(g => g.State == VideoGameState.UpNext).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            ];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            gameError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            gameError = Unreadable;
+        }
+    }
+
+    private static string GameLine(VideoGame game) =>
+        game.State == VideoGameState.InProgress
+            ? game.PlaytimeMinutes > 0 ? $"In progress · {VideoGameStates.Playtime(game.PlaytimeMinutes)}" : "In progress"
+            : "Up next";
 
     private async Task LoadVideosAsync()
     {
@@ -266,7 +365,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            screenError = ex.Message;
+            screenError = ex.Plain();
         }
         catch (JsonException)
         {
@@ -284,29 +383,36 @@
         where TState : struct, Enum =>
         [.. items.Where(i => state(i).Equals(first)), .. items.Where(i => state(i).Equals(second))];
 
-    // Where each video in progress was left, which the player keeps in this browser.
+    // Where each video in progress was left: CORA's spot, or this browser's own when it's newer (or CORA's couldn't be
+    // read), newest wins as on the video's page.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!readResume || videos is null)
+        if (!readResume || videos is null || !spotsLoaded)
         {
             return;
         }
 
         readResume = false;
-        try
+        foreach (var video in videos.Where(v => v.State == WatchState.InProgress))
         {
-            player ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
-            foreach (var video in videos.Where(v => v.State == WatchState.InProgress))
+            LocalSpot? local = null;
+            try
             {
-                resume[video.VideoId] = await player.InvokeAsync<int>("resumeAt", video.VideoId);
+                player ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
+                local = (await player.InvokeAsync<BrowserSpot?>("localPoint", video.VideoId))?.ToLocal();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or NullReferenceException)
+            {
+                // Without this browser's copy, CORA's spot still shows.
             }
 
-            StateHasChanged();
+            if (ResumeRules.Choose(Spot(ResumeKind.Playthrough, video.VideoId), local) is { } choice)
+            {
+                resume[video.VideoId] = (int)choice.Value;
+            }
         }
-        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
-        {
-            // Without the saved point the shelf still shows the video; only the resume time is missing.
-        }
+
+        StateHasChanged();
     }
 
     private int? Progress(Playthrough video) =>

@@ -196,6 +196,8 @@ public sealed class ConnectionTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton<ITroveSetup>(new FakeSetup(new SetupStatus(true, true, 1)));
         Services.AddScoped<DesktopShell>();
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton<Trove.Core.Games.IGameLibrary>(new FakeGameLibrary());
     }
 
     private static HttpResponseMessage Saved(string at)

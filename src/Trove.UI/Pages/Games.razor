@@ -1,0 +1,424 @@
+@page "/library/games"
+@inject IGameLibrary Library
+@inject TimeProvider Time
+@using System.Text.Json
+
+<PageTitle>Games · Trove</PageTitle>
+
+@if (Board is null)
+{
+    <h1>Games</h1>
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your games didn't load. @loadError</span>
+            <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<header class="trove-page-header">
+    <div class="trove-page-heading">
+        <h1>Games</h1>
+        <p class="trove-lead trove-board-lead">Video games, from Steam or typed in. Board games have their own shelf.</p>
+    </div>
+    <div class="trove-toolbar">
+        <div class="trove-segmented trove-own-filter" role="group" aria-label="Show">
+            @foreach (var choice in Enum.GetValues<Ownership>())
+            {
+                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => Show(choice)">
+                    @choice <span class="trove-count">@Board.Games.Count(g => Fits(g, choice) && g.State is { } s && VisibleColumns.Contains(s))</span>
+                </button>
+            }
+        </div>
+        <button type="button" class="trove-button trove-show-ignored" aria-pressed="@(showSkipped ? "true" : "false")" @onclick="() => showSkipped = !showSkipped">
+            @(showSkipped ? "Hide skipped" : "Show skipped") <span class="trove-count">@Count(VideoGameState.Skipped)</span>
+        </button>
+        <a class="trove-button trove-steam-link" href="library/games/steam">
+            Steam shelf @if (Board.Steam.Connected) {<span class="trove-count">@Board.Steam.ShelfCount.ToString("N0")</span>}
+        </a>
+        <button type="button" class="trove-button is-primary trove-add-open" aria-expanded="@(showAdd ? "true" : "false")" aria-controls="@(showAdd ? "add-vgame" : null)"
+                @onclick="() => showAdd = !showAdd">+ Add</button>
+    </div>
+</header>
+
+@if (showAdd)
+{
+    <AddVideoGame @key="addKey" Add="AddAsync" OnClose="() => showAdd = false" SteamHref="library/games/steam" />
+}
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (Board.Games.Count == 0)
+{
+    <div class="trove-book-start trove-vgame-start">
+        <h2>Bring your games in</h2>
+        @if (Board.Steam.Connected)
+        {
+            <p>Pick games from your Steam shelf, or press Add for one that isn't on Steam. Games you play on Steam come here by themselves.</p>
+        }
+        else
+        {
+            <p>Connect Steam to see the games you own and hours played, or press Add to type a game in.</p>
+        }
+        <div class="trove-setup-actions">
+            <a class="trove-button" href="library/games/steam">@(Board.Steam.Connected ? "Open the Steam shelf" : "Connect Steam")</a>
+        </div>
+    </div>
+}
+
+<div class="trove-tabs" role="tablist" aria-label="Columns">
+    @foreach (var state in VideoGameStates.All)
+    {
+        <button type="button" role="tab" class="trove-tab @(state == tab ? "is-active" : "")" aria-selected="@(state == tab ? "true" : "false")" @onclick="() => tab = state">
+            @state.Label() <span class="trove-count">@Count(state)</span>
+        </button>
+    }
+</div>
+
+<section class="trove-video-board trove-vgame-board">
+    @foreach (var state in VisibleColumns)
+    {
+        <div class="trove-video-column @(state == tab ? "is-current" : "")" aria-label="@state.Label()">
+            <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
+            @foreach (var game in InColumn(state))
+            {
+                <VideoGameRow @key="game.Id" Game="game" Now="now" OnMove="MoveAsync" OnRate="g => rating = (g, g.State)" OnRemove="RemoveAsync" />
+            }
+            @if (Count(state) == 0)
+            {
+                <p class="trove-empty">@Empty(state)</p>
+            }
+        </div>
+    }
+</section>
+
+@if (rating is { } pending)
+{
+    <RatingDialog Subject="@pending.Game.Name" Initial="pending.Game.Rating" OnDone="r => FinishRatingAsync(pending.Game, pending.To, r)" OnCancel="() => rating = null" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    /// <summary>The three ways the board can be narrowed: every game, the ones you own, or your wishlist.</summary>
+    private enum Ownership { All, Owned, Wishlist }
+
+    private Ownership ownership;
+    private bool showSkipped;
+    private bool showAdd;
+    private int addKey;
+    private Notice? notice;
+    private string? message;
+    private string? loadError;
+    private DateTimeOffset now;
+    private VideoGameState tab = VideoGameState.InProgress;
+    // The game being rated, and the column it's on its way to (its own column when the rating came from the menu).
+    private (VideoGame Game, VideoGameState? To)? rating;
+
+    private GameBoard? Board;
+
+    private IEnumerable<VideoGameState> VisibleColumns =>
+        showSkipped || tab == VideoGameState.Skipped ? VideoGameStates.All : VideoGameStates.Columns;
+
+    // The browser's own date, so a game finished late in the evening lands on the person's day.
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        now = Time.GetUtcNow();
+        try
+        {
+            var board = await Library.GetBoardAsync();
+            // On a phone only one column shows: with nothing in progress, open on whichever column has games.
+            if (Board is null && !board.Games.Any(g => g.State == tab))
+            {
+                tab = VideoGameStates.Columns.FirstOrDefault(s => board.Games.Any(g => g.State == s), tab);
+            }
+
+            Board = board with { Games = [.. board.Games.Where(g => g.State is not null)] };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    // Narrowing the board can empty the one column a phone shows, so move to one the filter left games in.
+    private void Show(Ownership choice)
+    {
+        ownership = choice;
+        if (Count(tab) == 0)
+        {
+            tab = VideoGameStates.Columns.FirstOrDefault(s => Count(s) > 0, tab);
+        }
+    }
+
+    private static bool Fits(VideoGame game, Ownership choice) => choice switch
+    {
+        Ownership.Owned => game.Owned,
+        Ownership.Wishlist => game.OnWishlist(),
+        _ => true,
+    };
+
+    private IEnumerable<VideoGame> Shown => Board!.Games.Where(g => Fits(g, ownership));
+
+    private int Count(VideoGameState state) => Shown.Count(g => g.State == state);
+
+    // In progress: most recently played first. Done: most recently finished. The rest by name, owned ahead of the
+    // wishlist so the two sit in groups.
+    private IEnumerable<VideoGame> InColumn(VideoGameState state)
+    {
+        var games = Shown.Where(g => g.State == state);
+        return state switch
+        {
+            VideoGameState.InProgress => games.OrderByDescending(g => g.LastPlayedAt ?? g.AddedAt).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            VideoGameState.Done => games.OrderByDescending(g => g.FinishedOn ?? DateOnly.MinValue).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            _ => games.OrderBy(g => g.OnWishlist()).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    private string Empty(VideoGameState state) => ownership switch
+    {
+        Ownership.Owned => "No games you own here.",
+        Ownership.Wishlist when state is VideoGameState.Backlog or VideoGameState.UpNext => "Nothing on your wishlist here.",
+        Ownership.Wishlist when state is VideoGameState.Skipped => "Skipped games aren't on your wishlist.",
+        Ownership.Wishlist => "Wishlist games haven't been started, so none are here.",
+        _ => state switch
+        {
+            VideoGameState.Backlog => "Add a game from Steam or type one in.",
+            VideoGameState.UpNext => "Move a game here when you want to play it soon.",
+            VideoGameState.InProgress => Board!.Steam is { Connected: true, PullInPlayed: true }
+                ? "Games you play on Steam land here by themselves."
+                : "Start a game and it moves here.",
+            VideoGameState.Done => "Games you finish land here.",
+            _ => "Nothing skipped.",
+        },
+    };
+
+    private async Task<string?> AddAsync(AddVideoGameRequest request)
+    {
+        message = null;
+        try
+        {
+            var result = await Library.AddAsync(request);
+            Put(result.Game);
+            if (result.Game.State is { } state)
+            {
+                tab = state;
+            }
+
+            showAdd = false;
+            addKey++;
+            var game = result.Game;
+            notice = result.AlreadyAdded
+                ? new Notice(game.State is { } where ? $"{game.Name} was already here. It's in {where.Label()}." : $"{game.Name} is on your Steam shelf.")
+                : new Notice(game.Owned ? $"Added {game.Name} to the Backlog" : $"Added {game.Name} to your wishlist", Undo: () => SaveAsync(async () =>
+                {
+                    await Library.RemoveAsync(game.Id);
+                    Drop(game.Id);
+                }));
+            // The add form calls this as a plain delegate, so the page doesn't re-render by itself.
+            StateHasChanged();
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return $"That game didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            return $"That game may have saved. {UnreadableAnswer}";
+        }
+    }
+
+    private async Task MoveAsync((VideoGame Game, VideoGameState? State) move)
+    {
+        if (move.State == VideoGameState.Done && move.Game.State != VideoGameState.Done)
+        {
+            // Finishing a game asks for a rating, as finishing a book or a video does.
+            rating = (move.Game, VideoGameState.Done);
+            return;
+        }
+
+        await MoveToAsync(move.Game, move.State);
+    }
+
+    private async Task MoveToAsync(VideoGame before, VideoGameState? state, decimal? newRating = null, bool rate = false)
+    {
+        VideoGame? moved = null;
+        if (!await SaveAsync(async () => Put(moved = await Library.MoveAsync(before.Id, new MoveVideoGameRequest(state, Today)))))
+        {
+            return;
+        }
+
+        // The move has saved, so it keeps its Undo even when the rating after it doesn't save.
+        if (rate && newRating != moved!.Rating)
+        {
+            await SaveAsync(async () => Put(await Library.RateAsync(before.Id, new RateVideoGameRequest(newRating))),
+                failed: $"Moved {before.Name} to Done, but the rating didn't save.");
+        }
+
+        var text = state switch
+        {
+            null => $"{before.Name} is back on the Steam shelf",
+            VideoGameState.Skipped => $"Skipped {before.Name}",
+            VideoGameState.Done => rate && newRating is { } given ? $"Finished {before.Name}, {VideoFormat.Stars(given)} stars" : $"Finished {before.Name}",
+            { } to => $"Moved {before.Name} to {to.Label()}",
+        };
+        notice = new Notice(text, Undo: () => SaveAsync(() => PutBackAsync(before)));
+    }
+
+    // to: Done when the dialog came from a move; the game's own column when it came from Rate.
+    private async Task FinishRatingAsync(VideoGame before, VideoGameState? to, decimal? stars)
+    {
+        rating = null;
+        if (to != before.State)
+        {
+            await MoveToAsync(before, to, stars, rate: true);
+            return;
+        }
+
+        if (stars == before.Rating)
+        {
+            return;
+        }
+
+        if (await SaveAsync(async () => Put(await Library.RateAsync(before.Id, new RateVideoGameRequest(stars))), "That rating didn't save."))
+        {
+            notice = new Notice(
+                stars is { } s ? $"Rated {before.Name} {VideoFormat.Stars(s)} stars" : $"Took the rating off {before.Name}",
+                Undo: () => SaveAsync(async () => Put(await Library.RateAsync(before.Id, new RateVideoGameRequest(before.Rating)))));
+        }
+    }
+
+    // Back where it was, with its rating. Back into Done records the day it was finished, not today.
+    private async Task PutBackAsync(VideoGame before)
+    {
+        var back = await Library.MoveAsync(before.Id, new MoveVideoGameRequest(before.State, before.FinishedOn ?? Today));
+        Put(back);
+        if (back.Rating != before.Rating && before.State.CanRate())
+        {
+            Put(await Library.RateAsync(before.Id, new RateVideoGameRequest(before.Rating)));
+        }
+    }
+
+    private async Task RemoveAsync(VideoGame game)
+    {
+        if (await SaveAsync(async () =>
+            {
+                await Library.RemoveAsync(game.Id);
+                Drop(game.Id);
+            }))
+        {
+            notice = new Notice($"Removed {game.Name}", Undo: () => SaveAsync(() => RestoreAsync(game)));
+        }
+    }
+
+    // Types the game in again, then puts it back in its column with its rating.
+    private async Task RestoreAsync(VideoGame game)
+    {
+        var result = await Library.AddAsync(new AddVideoGameRequest(game.Name, game.Owned, game.ImageUrl));
+        var back = result.Game;
+        Put(back);
+        if (result.AlreadyAdded)
+        {
+            // Another game by that name came in meanwhile (from Steam, or typed again). It keeps its own column and
+            // rating rather than taking the removed one's.
+            message = $"A game called {game.Name} is already here, so the removed one didn't come back.";
+            return;
+        }
+
+        try
+        {
+            if (back.State != game.State)
+            {
+                back = await Library.MoveAsync(back.Id, new MoveVideoGameRequest(game.State, game.FinishedOn ?? Today));
+                Put(back);
+            }
+
+            if (back.Rating != game.Rating && game.State.CanRate())
+            {
+                Put(await Library.RateAsync(back.Id, new RateVideoGameRequest(game.Rating)));
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            message = $"{game.Name} is back, but not all of it: {ex.Message}";
+        }
+    }
+
+    // A game sent back to the Steam shelf leaves the board.
+    private void Put(VideoGame game)
+    {
+        if (game.State is null)
+        {
+            Drop(game.Id);
+            return;
+        }
+
+        var games = Board!.Games.ToList();
+        var at = games.FindIndex(g => g.Id == game.Id);
+        if (at >= 0)
+        {
+            games[at] = game;
+        }
+        else
+        {
+            games.Add(game);
+        }
+
+        Board = Board with { Games = games };
+    }
+
+    private void Drop(string id) => Board = Board! with { Games = [.. Board.Games.Where(g => g.Id != id)] };
+
+    /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
+    private async Task<bool> SaveAsync(Func<Task> change, string failed = "That change didn't save.")
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = null;
+            message = $"{failed} {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = null;
+            message = UnreadableAnswer;
+        }
+
+        return false;
+    }
+}

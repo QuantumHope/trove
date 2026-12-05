@@ -1,6 +1,7 @@
 @page "/library/books"
 @inject IBookLibrary Library
 @inject TimeProvider Time
+@inject ResumeSpots Spots
 @using System.Text.Json
 
 <PageTitle>Books · Trove</PageTitle>
@@ -171,7 +172,8 @@
             <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
             @foreach (var book in InColumn(state).Take(Shown(state)))
             {
-                <BookRow @key="book.Id" Book="book" OnMove="MoveAsync" OnRate="b => rating = (b, b.State)" OnToggleOwned="ToggleOwnedAsync" OnRemove="RemoveAsync" />
+                <BookRow @key="book.Id" Book="book" Spot="@SpotLabel(book)" OnSpot="b => spotFor = b" OnMove="MoveAsync" OnRate="b => rating = (b, b.State)"
+                         OnToggleOwned="ToggleOwnedAsync" OnRemove="RemoveAsync" />
             }
             @if (Count(state) > Shown(state))
             {
@@ -193,6 +195,12 @@
 {
     <RatingDialog Subject="@pending.Book.Title" Initial="pending.Book.Rating"
                   OnDone="r => FinishRatingAsync(pending.Book, pending.To, r)" OnCancel="() => rating = null" />
+}
+
+@if (spotFor is { } spotBook)
+{
+    <BookSpotDialog Book="spotBook" Current="@spots.GetValueOrDefault(spotBook.Id)"
+                    OnSave="s => SaveSpotAsync(spotBook, s.Unit, s.Value)" OnClear="() => ClearSpotAsync(spotBook)" OnCancel="() => spotFor = null" />
 }
 
 <UndoToast Notice="notice" OnClosed="() => notice = null" />
@@ -227,6 +235,10 @@
     private string? loadError;
     private BookState tab = BookState.ReadNext;
     private (Book Book, BookState To)? rating;
+    private Book? spotFor;
+
+    // Where you are in each book, saved on any device.
+    private readonly SpotTable<string> spots = new();
     private readonly Dictionary<BookState, int> more = [];
 
     private BookBoard? Board;
@@ -244,6 +256,8 @@
         loadError = null;
         try
         {
+            var started = spots.StartRead();
+            var reading = Spots.OfKindAsync(ResumeKind.Book);
             var board = await Library.GetBoardAsync();
             // With nothing in progress yet, open on whichever column has books so the board isn't blank.
             if (Board is null && !board.Books.Any(b => b.State == tab))
@@ -252,6 +266,11 @@
             }
 
             Board = board;
+
+            // The board shows now; the spots fill in when they come, except where a move, edit or Undo changed one
+            // meanwhile.
+            StateHasChanged();
+            spots.Apply(started, await reading);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
         {
@@ -464,7 +483,16 @@
         var text = moving
             ? rated && stars is { } given ? $"Finished {before.Title}, {VideoFormat.Stars(given)} stars" : $"Finished {before.Title}"
             : stars is { } changed ? $"Rated {before.Title} {VideoFormat.Stars(changed)} stars" : $"Took the rating off {before.Title}";
-        notice = new Notice(text, Undo: () => SaveAsync(() => PutBackAsync(before)));
+
+        // CORA forgets where you were once the book is done; undo puts the spot back.
+        var spot = moving && to == BookState.Done ? Forget(before.Id) : null;
+        notice = new Notice(text, Undo: async () =>
+        {
+            if (await SaveAsync(() => PutBackAsync(before)))
+            {
+                await RestoreSpotAsync(spot);
+            }
+        });
     }
 
     private async Task ToggleOwnedAsync((Book Book, BookFormat Format) toggle)
@@ -480,6 +508,92 @@
             notice = new Notice(
                 owns ? $"{before.Title}: no longer marked as owned in {noun}" : $"{before.Title}: you own it in {noun}",
                 Undo: () => SaveAsync(async () => Replace(await Library.SetOwnedAsync(before.Id, before.Owned))));
+        }
+    }
+
+    private string? SpotLabel(Book book) =>
+        spots.TryGetValue(book.Id, out var spot) ? ResumeFormat.Book(spot.Unit, spot.Value, book.Pages) : null;
+
+    private async Task SaveSpotAsync(Book book, ResumeUnit unit, decimal value)
+    {
+        spotFor = null;
+        var before = spots.GetValueOrDefault(book.Id);
+        SaveResumeResult? result = null;
+        if (!await SaveAsync(async () => result = await Spots.SaveAsync(ResumeKind.Book, book.Id, unit, value), "That spot didn't save."))
+        {
+            return;
+        }
+
+        var kept = result!.Point;
+        spots[book.Id] = kept;
+        var label = ResumeFormat.Book(kept.Unit, kept.Value, book.Pages);
+        if (!result.Kept)
+        {
+            // Another device saved a later spot first: that one stands.
+            var from = ResumeFormat.From(kept.Device, await Spots.DeviceAsync());
+            notice = new Notice($"A newer spot was already saved for {book.Title}: {label}{(from is null ? "" : $" · {from}")}");
+            return;
+        }
+
+        notice = new Notice($"{book.Title}: {label}", Undo: () => PutSpotBackAsync(book, kept, before));
+    }
+
+    private async Task ClearSpotAsync(Book book)
+    {
+        spotFor = null;
+        var before = spots.GetValueOrDefault(book.Id);
+        if (await SaveAsync(async () =>
+            {
+                await Spots.DeleteAsync(ResumeKind.Book, book.Id);
+                spots.Remove(book.Id);
+            }, "That spot didn't clear."))
+        {
+            notice = new Notice($"Cleared your spot in {book.Title}", Undo: () => PutSpotBackAsync(book, null, before));
+        }
+    }
+
+    // Back to the spot it had before, with its own time and device, or none. CORA can't delete a spot only if it's
+    // unchanged, so this reads first: when another device saved a spot after the one being undone, that newer one
+    // stays and shows, and nothing is deleted.
+    private Task PutSpotBackAsync(Book book, ResumePoint? undone, ResumePoint? before) =>
+        SaveAsync(async () =>
+        {
+            var current = await Spots.CurrentAsync(ResumeKind.Book, book.Id);
+            if (current is not null && current != undone)
+            {
+                spots[book.Id] = current;
+                var from = ResumeFormat.From(current.Device, await Spots.DeviceAsync());
+                message = $"A newer spot was saved for {book.Title} meanwhile, so it stays: {ResumeFormat.Book(current.Unit, current.Value, book.Pages)}{(from is null ? "" : $" · {from}")}";
+                return;
+            }
+
+            if (current is not null)
+            {
+                await Spots.DeleteAsync(ResumeKind.Book, book.Id);
+                spots.Remove(book.Id);
+            }
+
+            if (before is not null)
+            {
+                // CORA has no spot now, so the old one is the only one. The card follows each step, so a save that
+                // fails after the delete shows no spot, as CORA has none.
+                spots[book.Id] = (await Spots.SaveAsync(before.Kind, before.ItemId, before.Unit, before.Value, before.At, before.Device)).Point;
+            }
+        }, "That spot didn't go back.");
+
+    private ResumePoint? Forget(string id) => spots.Remove(id, out var spot) ? spot : null;
+
+    // Saves a spot again as it was, so it stays the newest only if nothing newer came meanwhile. A book that came back
+    // from Remove may have a new id, which the spot goes to. A spot CORA didn't keep shows only when it's a newer one
+    // from elsewhere (CORA keeps none for a book in Done).
+    private async Task RestoreSpotAsync(ResumePoint? spot, string? itemId = null)
+    {
+        var id = itemId ?? spot?.ItemId;
+        if (spot is not null && id is not null
+            && await Spots.TrySaveAsync(spot.Kind, id, spot.Unit, spot.Value, spot.At, spot.Device) is { } result
+            && (result.Kept || result.Point.At > spot.At))
+        {
+            spots[id] = result.Point;
         }
     }
 
@@ -519,19 +633,25 @@
         });
         if (removed)
         {
+            // CORA dropped the spot with the book; Undo saves it again with its own time and device.
+            var spot = Forget(book.Id);
             notice = new Notice($"Removed {book.Title}", Undo: () => SaveAsync(async () =>
             {
+                Book back;
                 try
                 {
-                    var back = await BookRestore.RestoreAsync(Library, book);
-                    Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                    back = await BookRestore.RestoreAsync(Library, book);
                 }
                 catch (BookRestoreIncompleteException ex)
                 {
                     // Show the book as far as it got back, and say what to check.
                     Board = Board! with { Books = [ex.Restored, .. Board.Books.Where(b => b.Id != ex.Restored.Id)] };
+                    await RestoreSpotAsync(spot, ex.Restored.Id);
                     throw;
                 }
+
+                Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                await RestoreSpotAsync(spot, back.Id);
             }));
         }
     }

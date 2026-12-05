@@ -110,12 +110,14 @@ lookup shows a message, and typing one in is always offered.
 - A show typed in has no episode list, so it has no place to keep.
 - Show details are TVmaze's (CC BY-SA), and each show's page links back to it.
 
-## Sources still to come
+## Steam
 
-> **Under review, not on `main` yet:**
->
-> - **Steam** (`feat/steam-resume`). `SteamSyncWorker` wakes hourly and reads each connected profile's games and
->   playtime once a day, with the key set in Admin (CORA's ADR-149). The module side is merged in CORA; the screens
->   aren't on Trove's `main`.
+Steam's Web API needs a free key, pasted in CORA's **Admin → Modules → Trove** (CORA's ADR-149). Each account connects
+its own profile under **Settings → Steam**; without a key, that section says so and, for CORA's admin, links to the
+key's page. `SteamSyncWorker` wakes at most hourly and reads each connected profile not read within
+`Steam:SyncInterval` (24 hours), and **Sync now** (on the Steam shelf or in Settings) reads it straight away. A read brings the owned
+games, their playtime and when each was last played, and Steam's own header art shows on each card (the game's
+initials when it won't load). If Steam refuses the key, can't be reached, or keeps the profile's games private, the
+shelf says so in a sentence. Sources shows whether Steam is connected and links to the shelf.
 
 Next: [Saving and loading state](07-saving-and-loading-state.md).

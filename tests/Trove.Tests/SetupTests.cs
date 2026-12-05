@@ -19,6 +19,9 @@ public sealed class SetupTests : BunitContext
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ConnectionStatus>();
         Services.AddScoped<DesktopShell>();
+        var games = new FakeGameLibrary();
+        games.Status = games.Status with { CanSetKey = false };
+        Services.AddSingleton<Trove.Core.Games.IGameLibrary>(games);
     }
 
     [Fact]
@@ -89,7 +92,7 @@ public sealed class SetupTests : BunitContext
 
         var page = Render<Settings>();
 
-        var items = page.FindAll(".trove-setup-list li");
+        var items = page.FindAll("[aria-labelledby=cora-heading] .trove-setup-list li");
         Assert.Equal(["is-set", "is-missing", "is-missing"], items.Select(i => i.ClassName));
         Assert.Contains("No YouTube key yet", items[1].TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent == "Set CORA's address");
@@ -113,7 +116,7 @@ public sealed class SetupTests : BunitContext
 
         var page = Render<Settings>();
 
-        Assert.Contains("CORA's admin can set it", page.Find(".trove-setup-list li").TextContent, StringComparison.Ordinal);
+        Assert.Contains("CORA's admin can set it", page.Find("[aria-labelledby=cora-heading] .trove-setup-list li").TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent == "Set CORA's address");
         Assert.DoesNotContain(page.FindAll("a[href]"), a => a.TextContent.Contains("in CORA", StringComparison.Ordinal));
     }
@@ -123,11 +126,11 @@ public sealed class SetupTests : BunitContext
     {
         var setup = Use(new SetupStatus(false, true, 1, CanSetCoraAddress: true));
         var page = Render<Settings>();
-        Assert.Equal("is-missing", page.Find(".trove-setup-list li").ClassName);
+        Assert.Equal("is-missing", page.Find("[aria-labelledby=cora-heading] .trove-setup-list li").ClassName);
 
         setup.Set(new SetupStatus(true, true, 1, CanSetCoraAddress: true));
 
-        page.WaitForAssertion(() => Assert.Equal("is-set", page.Find(".trove-setup-list li").ClassName));
+        page.WaitForAssertion(() => Assert.Equal("is-set", page.Find("[aria-labelledby=cora-heading] .trove-setup-list li").ClassName));
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent == "Set CORA's address");
     }
 
@@ -139,7 +142,7 @@ public sealed class SetupTests : BunitContext
         var page = Render<Settings>();
 
         Assert.Equal(HttpTroveSetup.Unreadable, page.Find("[role=alert]").TextContent);
-        Assert.Empty(page.FindAll(".trove-setup-list"));
+        Assert.Empty(page.FindAll("[aria-labelledby=cora-heading] .trove-setup-list"));
     }
 
     [Fact]

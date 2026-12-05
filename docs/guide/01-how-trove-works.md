@@ -115,7 +115,7 @@ Every address is under `/trove/`.
 
 | Address | Screen |
 | --- | --- |
-| `/trove/` | Home: a shelf each for playthroughs, articles and books, in progress first, then up next |
+| `/trove/` | Home: a shelf each for playthroughs, articles, books and games, in progress first, then up next |
 | `/trove/library` | Library: chips for each kind |
 | `/trove/library/youtube` | Full playthroughs, with Sync now and Show skipped |
 | `/trove/library/youtube/watch/{videoId}` | A playthrough in the in-app player |
@@ -125,15 +125,14 @@ Every address is under `/trove/`.
 | `/trove/library/board-games`, `/trove/library/board-games/{id}` | Board games, and one game's page with its plays |
 | `/trove/library/movies-tv` | Movies and TV on one board, with a Movies / TV filter |
 | `/trove/library/movies/{id}`, `/trove/library/shows/{id}` | A movie's page, and a show's page with its episodes by season |
+| `/trove/library/games`, `/trove/library/games/steam` | Video games, and the Steam shelf they're pulled in from |
 | `/trove/goals` | The yearly books goal |
 | `/trove/sources` | Where things come from |
-| `/trove/settings` | This window, CORA, Docs and Theme |
+| `/trove/settings` | This window, CORA, Steam, Theme and Docs |
 | `/trove/docs`, `/trove/docs/{page}` | This guide |
 | `/trove/desktop/change-cora-address` | Caught by the desktop window; a plain browser shows a note |
 
 > **Under review, not on `main` yet:** a real Library front door and a goal for every kind (branch
-> `feat/library-goals`) and video games from Steam with resume points on every device (`feat/steam-resume`; the
-> module side is merged in CORA). Until they merge, the Library page's columns are placeholders and Games is a chip
-> with no screen.
+> `feat/library-goals`). Until it merges, the Library page's columns are placeholders.
 
 Next: [Working with CORA](02-cora-integration.md).

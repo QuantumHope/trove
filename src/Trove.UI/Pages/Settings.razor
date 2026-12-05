@@ -3,6 +3,9 @@
 @inject ITroveSetup Setup
 @inject DesktopShell Shell
 @inject NavigationManager Navigation
+@inject IGameLibrary Games
+@inject TimeProvider Time
+@using System.Text.Json
 
 <PageTitle>Settings · Trove</PageTitle>
 
@@ -63,6 +66,77 @@
     </div>
 </section>
 
+<section class="trove-card trove-settings trove-steam-settings" aria-labelledby="steam-heading">
+    <h2 id="steam-heading">Steam</h2>
+    @if (steam is { } st)
+    {
+        <ul class="trove-setup-list" aria-label="Steam in Trove">
+            <li class="@(st.KeySet ? "is-set" : "is-missing")">
+                <span class="trove-setup-mark" aria-hidden="true">@(st.KeySet ? "✓" : "!")</span>
+                <span>@(st.KeySet ? "A Steam key is set in CORA." : "No Steam key yet. CORA's admin adds it under Admin → Modules → Trove.")</span>
+            </li>
+        </ul>
+        @if (!st.Connected || changingProfile)
+        {
+            <p class="trove-settings-text">@(st.Connected ? "Connect another profile. The games on your board stay." : "Connect your Steam profile to bring in the games you own and the hours you've played.")</p>
+            <SteamConnect @key="st.SteamId" Status="st" OnConnected="SteamConnected" OnCancel="@(st.Connected ? EventCallback.Factory.Create(this, () => changingProfile = false) : default)"
+                          LabelledBy="steam-heading" Focus="changingProfile" />
+        }
+        else
+        {
+            <SteamProfile Status="st" Now="Time.GetUtcNow()" />
+            @if (st.LastError is { } lastError)
+            {
+                <div class="trove-banner is-warning trove-steam-error" role="status"><span>The last sync didn't finish. @lastError</span></div>
+            }
+            <label class="trove-check">
+                <input type="checkbox" class="trove-steam-pull-in" @bind="pullIn" @bind:after="SetPullInAsync" disabled="@steamBusy" />
+                <span>Bring games I play onto the board</span>
+            </label>
+            <p class="trove-settings-text trove-settings-source">@(st.PullInPlayed ? "A Steam game you play moves to In progress by itself." : "Games you play stay on the Steam shelf until you add them.")</p>
+            @if (confirmingDisconnect)
+            {
+                <div class="trove-confirm" role="group" aria-label="Disconnect Steam">
+                    <p>Disconnect Steam? The games on your board stay. The rest of the Steam shelf goes until you connect again.</p>
+                    <button type="button" class="trove-button is-danger trove-steam-disconnect-confirm" disabled="@steamBusy" @onclick="DisconnectAsync">Disconnect</button>
+                    <button type="button" class="trove-button is-quiet" @onclick="() => confirmingDisconnect = false">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <div class="trove-setup-actions">
+                    <button type="button" class="trove-button trove-steam-sync" disabled="@steamBusy" @onclick="SyncSteamAsync">@(syncing ? "Syncing…" : "Sync now")</button>
+                    <a class="trove-button" href="library/games/steam">Open the Steam shelf</a>
+                    <button type="button" class="trove-button is-quiet trove-steam-change" @onclick="() => changingProfile = true">Change profile…</button>
+                    <button type="button" class="trove-button is-quiet trove-steam-disconnect" @onclick="() => confirmingDisconnect = true">Disconnect…</button>
+                </div>
+            }
+        }
+        @if (steamNote is not null)
+        {
+            <p class="trove-form-ok" role="status">@steamNote</p>
+        }
+        @if (steamProblem is not null)
+        {
+            <p class="trove-form-error" role="alert">@steamProblem</p>
+        }
+        @if (st.CanSetKey)
+        {
+            <div class="trove-setup-actions">
+                <a class="trove-button is-quiet trove-steam-key" href="@CoraLinks.Modules">@(st.KeySet ? "Change the Steam key in CORA" : "Add the Steam key in CORA")</a>
+            </div>
+        }
+    }
+    else if (steamProblem is not null)
+    {
+        <p class="trove-settings-text" role="alert">Steam's settings didn't load. @steamProblem</p>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+</section>
+
 <section class="trove-card" aria-labelledby="theme-heading">
     <h2 id="theme-heading">Theme</h2>
     <p class="trove-settings-text">The shared HopeLab themes, the same as CORA's. System follows your device between Light and Dark. The header's theme button opens this same list. Your choice is kept in this browser.</p>
@@ -97,7 +171,9 @@
         Setup.Changed += OnSetupChanged;
         // Neither waits on the other: the CORA section shouldn't wait on the window check.
         var window = Shell.GetAsync();
+        var steamLoad = LoadSteamAsync();
         await LoadAsync();
+        await steamLoad;
         desktop = await window;
     }
 
@@ -132,6 +208,118 @@
     };
 
     public void Dispose() => Setup.Changed -= OnSetupChanged;
+
+    private SteamStatus? steam;
+    private string? steamProblem;
+    private string? steamNote;
+    private bool steamBusy;
+    private bool syncing;
+    private bool changingProfile;
+    private bool confirmingDisconnect;
+    // The pull-in box, set from CORA's answer and put back when a change doesn't save.
+    private bool pullIn;
+
+    private async Task LoadSteamAsync()
+    {
+        try
+        {
+            Show(await Games.GetSteamAsync());
+            steamProblem = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            steamProblem = ex.Message;
+        }
+        catch (JsonException)
+        {
+            steamProblem = "The answer from CORA was in a form this app couldn't read.";
+        }
+    }
+
+    private void Show(SteamStatus next)
+    {
+        steam = next;
+        pullIn = next.PullInPlayed;
+    }
+
+    // Only api/steam says whether this is CORA's admin; the other answers say no, so keep what the first read said.
+    private SteamStatus KeepAdmin(SteamStatus next) => next with { CanSetKey = next.CanSetKey || steam is { CanSetKey: true } };
+
+    private void SteamConnected(ConnectSteamResult result)
+    {
+        Show(KeepAdmin(result.Steam));
+        changingProfile = false;
+        steamProblem = null;
+        steamNote = $"Connected {(result.Steam.PersonaName is { Length: > 0 } name ? name : "your Steam profile")}: {Trove.UI.Games.VideoGameFormat.GameCount(result.Steam.ShelfCount)} on the Steam shelf.";
+    }
+
+    private async Task SetPullInAsync()
+    {
+        var on = pullIn;
+        await SteamChangeAsync(async () =>
+        {
+            Show(KeepAdmin(await Games.SetPreferencesAsync(new SteamPreferencesRequest(on))));
+            steamNote = on ? "Games you play on Steam will come onto the board." : "Games you play on Steam will stay on the shelf.";
+        });
+
+        // A save that failed puts the box back the way CORA has it.
+        pullIn = steam?.PullInPlayed ?? pullIn;
+    }
+
+    private Task SyncSteamAsync() =>
+        SteamChangeAsync(async () =>
+        {
+            syncing = true;
+            try
+            {
+                var result = await Games.SyncSteamAsync();
+                Show(KeepAdmin(result.Steam));
+                steamNote = result.Steam.LastError is null ? Trove.UI.Games.VideoGameFormat.Synced(result) : null;
+            }
+            finally
+            {
+                syncing = false;
+            }
+        });
+
+    private Task DisconnectAsync() =>
+        SteamChangeAsync(async () =>
+        {
+            await Games.DisconnectSteamAsync();
+            confirmingDisconnect = false;
+            // Disconnected whether or not the read that follows works, so the profile never shows under the note.
+            if (steam is not null)
+            {
+                Show(steam with { SteamId = null, PersonaName = null, AvatarUrl = null, ProfileUrl = null, ShelfCount = 0, LastSyncedAt = null, LastError = null });
+            }
+
+            await LoadSteamAsync();
+            steamNote = "Steam is disconnected. The games on your board stayed.";
+        });
+
+    private async Task SteamChangeAsync(Func<Task> change)
+    {
+        steamBusy = true;
+        steamNote = null;
+        steamProblem = null;
+        try
+        {
+            await change();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or ArgumentException)
+        {
+            steamProblem = $"That didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            steamProblem = "The answer from CORA was in a form this app couldn't read.";
+        }
+        finally
+        {
+            steamBusy = false;
+        }
+    }
+
 
     private static string ChannelText(int channels) => channels switch
     {

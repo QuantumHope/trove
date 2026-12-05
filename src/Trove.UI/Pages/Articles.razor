@@ -1,6 +1,7 @@
 @page "/library/articles"
 @inject IArticleLibrary Library
 @inject TimeProvider Time
+@inject ResumeSpots Spots
 @using System.Text.Json
 
 <PageTitle>Reading list · Trove</PageTitle>
@@ -116,7 +117,7 @@ else
             <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
             @foreach (var article in InColumn(state))
             {
-                <ArticleRow @key="article.Id" Article="article" Now="now" OnMove="MoveAsync" OnRemove="RemoveAsync"
+                <ArticleRow @key="article.Id" Article="article" Now="now" Spot="@SpotLabel(article)" OnMove="MoveAsync" OnRemove="RemoveAsync"
                              OnAddToCora="AddToCoraAsync" AddingToCora="addingToCora.Contains(article.Id)" />
             }
             @if (Count(state) == 0)
@@ -152,6 +153,9 @@ else
 
     private ArticleBoard? Board;
 
+    // How far you got in each article, saved from the reader on any device.
+    private readonly SpotTable<string> spots = new();
+
     private IEnumerable<ReadState> VisibleColumns =>
         showIgnored || tab == ReadState.Ignored ? ReadStates.All : ReadStates.Columns;
 
@@ -169,9 +173,15 @@ else
         loadError = null;
         try
         {
+            var started = spots.StartRead();
+            var reading = Spots.OfKindAsync(ResumeKind.Article);
             Board = await Library.GetBoardAsync();
             // An empty list opens with the add form, since adding is the only thing to do.
             showAdd = showAdd || Board.Articles.Count == 0;
+
+            // The list shows now; the spots fill in when they come, except where a move or Undo changed one meanwhile.
+            StateHasChanged();
+            spots.Apply(started, await reading);
         }
         catch (HttpRequestException ex)
         {
@@ -255,14 +265,41 @@ else
         }
     }
 
+    private string? SpotLabel(Article article) =>
+        spots.TryGetValue(article.Id, out var spot) && spot.Unit == ResumeUnit.Percent ? ResumeFormat.Article(spot.Value) : null;
+
     private async Task MoveAsync((Article Article, ReadState State) move)
     {
         var before = move.Article;
         if (await SaveAsync(() => PutAsync(before.Id, move.State)))
         {
+            // CORA forgets where you stopped once the article is done; undo puts the spot back.
+            var spot = move.State == ReadState.Done ? Forget(before.Id) : null;
             notice = new Notice(
                 move.State == ReadState.Ignored ? $"Skipped {before.Title}" : $"Moved {before.Title} to {move.State.Label()}",
-                Undo: () => SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)));
+                Undo: async () =>
+                {
+                    if (await SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)))
+                    {
+                        await RestoreSpotAsync(spot);
+                    }
+                });
+        }
+    }
+
+    private ResumePoint? Forget(string id) => spots.Remove(id, out var spot) ? spot : null;
+
+    // Saves a spot again as it was, with its own time and device, so it stays the newest only if nothing newer came.
+    // An article saved again after Remove may have a new id, which the spot goes to. A spot CORA didn't keep shows only
+    // when it's a newer one from elsewhere (CORA keeps none for an article in Done).
+    private async Task RestoreSpotAsync(ResumePoint? spot, string? itemId = null)
+    {
+        var id = itemId ?? spot?.ItemId;
+        if (spot is not null && id is not null
+            && await Spots.TrySaveAsync(spot.Kind, id, spot.Unit, spot.Value, spot.At, spot.Device) is { } result
+            && (result.Kept || result.Point.At > spot.At))
+        {
+            spots[id] = result.Point;
         }
     }
 
@@ -344,13 +381,15 @@ else
         });
         if (removed)
         {
-            notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article));
+            // CORA dropped the spot with the article; Undo saves it again with its own time and device.
+            var spot = Forget(article.Id);
+            notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article, spot));
         }
     }
 
     // Saves the link again under its title and returns it to its column. Only links you saved can be removed, so the
     // address is all it needs; CORA's part is looked up by address, so it comes back too.
-    private Task PutBackAsync(Article article) =>
+    private Task PutBackAsync(Article article, ResumePoint? spot) =>
         SaveAsync(async () =>
         {
             var result = await Library.AddAsync(new AddArticleRequest(article.Url, article.Title));
@@ -361,6 +400,7 @@ else
             }
 
             Board = Board! with { Articles = [back, .. Board.Articles.Where(a => a.Id != back.Id)] };
+            await RestoreSpotAsync(spot, back.Id);
         });
 
     /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>

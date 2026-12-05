@@ -1237,6 +1237,158 @@ h1:focus { outline: none; }
     .trove-segment { min-height: 40px; }
 }
 
+/* Video games: the same columns as the other boards, with Steam's wide header art on each row (or the name's initials
+   on a tile when the art won't load), and the Steam shelf: a long list to search, sort and pick from. */
+.trove-main:has(.trove-vgame-board), .trove-main:has(.trove-steam-list) { max-width: 1500px; }
+/* Steam's art is wide, so the row's picture column is too; actions sit on the right like every kind's row. */
+.trove-vgame { --row-thumb: 104px; }
+.trove-vgame-art {
+    grid-area: thumb;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 460 / 215;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--surface-void);
+    box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.trove-vgame-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trove-vgame-art.is-blank { background: linear-gradient(160deg, color-mix(in srgb, var(--accent-blue) 26%, var(--surface-elevated)), color-mix(in srgb, var(--accent-purple) 14%, var(--surface-void))); }
+.trove-vgame-art.is-small { width: 92px; flex: none; }
+.trove-vgame-initials { color: var(--text-secondary-dark); font-family: var(--font-display); font-size: var(--type-label-size); font-weight: var(--type-heading-weight); letter-spacing: 0.04em; }
+.trove-vgame-name {
+    margin: 0;
+    color: var(--text-primary-dark);
+    font-weight: var(--type-subheading-weight);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.trove-vgame-facts { margin: 0; color: var(--text-secondary-dark); font-size: var(--type-micro-size); line-height: 1.4; }
+.trove-vgame-tags { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); }
+.trove-vgame-finished { color: var(--text-machine); font-size: var(--type-micro-size); }
+.trove-vgame-gone { border-style: dashed; color: var(--text-machine); }
+.trove-vgame-note { margin: 0; color: var(--accent-blue); font-size: var(--type-micro-size); }
+.trove-vgame .trove-stars svg { width: 14px; height: 14px; }
+.trove-vgame .trove-stars-value { font-size: var(--type-micro-size); }
+.trove-vgame.is-wishlist .trove-vgame-art { opacity: 0.6; filter: grayscale(0.7); outline: 1px dashed color-mix(in srgb, var(--accent-purple) 70%, transparent); outline-offset: 2px; }
+.trove-vgame.is-wishlist:hover .trove-vgame-art { opacity: 0.8; }
+.trove-add-vgame .trove-add-fields { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+
+.trove-banner.is-warning { border-left-color: var(--accent-yellow); }
+.trove-check { display: inline-flex; align-items: center; gap: var(--space-sm); font-size: var(--type-label-size); cursor: pointer; }
+.trove-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-pink); }
+.trove-check input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+.trove-steam-setup { max-width: 640px; }
+.trove-steam-connect { display: flex; flex-direction: column; gap: var(--space-sm); }
+.trove-steam-connect .trove-field { flex: none; }
+.trove-steam-connect .trove-field input:focus-visible, .trove-steam-settings input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-steam-connect .trove-form-actions { justify-content: flex-start; }
+.trove-steam-nokey { margin: 0; border-left-color: var(--accent-yellow); font-size: var(--type-label-size); }
+.trove-steam-bar { display: flex; flex-direction: column; gap: var(--space-sm); }
+.trove-steam-profile { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.trove-steam-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--surface-elevated);
+    box-shadow: 0 0 0 1px var(--border-subtle);
+    color: var(--text-secondary-dark);
+    font-size: var(--type-micro-size);
+    font-weight: var(--type-heading-weight);
+}
+.trove-steam-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trove-steam-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trove-steam-name { color: var(--text-primary-dark); font-weight: var(--type-subheading-weight); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.trove-steam-name:hover { color: var(--accent-blue); }
+.trove-steam-when { color: var(--text-machine); font-size: var(--type-micro-size); }
+.trove-steam-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.trove-steam-tools .trove-field input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-steam-list { list-style: none; margin: 0; padding: 0 var(--space-sm); display: flex; flex-direction: column; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.trove-steam-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm) var(--space-md);
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+.trove-steam-row:last-child { border-bottom: 0; }
+/* The art's "thumb" area belongs to the board's cards; on the shelf it takes the row's first column like the rest. */
+.trove-steam-row .trove-vgame-art { grid-area: auto; }
+.trove-steam-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trove-steam-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.trove-steam-on-board {
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--accent-blue) 45%, transparent);
+    border-radius: 999px;
+    color: var(--accent-blue);
+    font-size: var(--type-micro-size);
+    font-weight: var(--type-label-weight);
+    text-decoration: none;
+    white-space: nowrap;
+}
+.trove-steam-on-board:hover { border-color: var(--accent-blue); }
+.trove-steam-on-board:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-steam-settings { display: flex; flex-direction: column; gap: var(--space-sm); }
+.trove-steam-settings .trove-steam-profile { margin-bottom: var(--space-xs); }
+.trove-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--border-input); border-left: 3px solid var(--accent-error); border-radius: 8px; background: var(--surface-elevated); font-size: var(--type-label-size); }
+.trove-confirm p { flex: 1 1 260px; }
+
+@media (max-width: 767px) {
+    .trove-vgame { --row-thumb: 96px; }
+    .trove-steam-tools .trove-field.is-search { flex: 1 1 100%; }
+    .trove-steam-tools .trove-segmented { display: flex; width: 100%; overflow-x: auto; }
+    .trove-steam-tools .trove-segment { flex: 1 0 auto; justify-content: center; padding: 0 var(--space-sm); }
+    .trove-steam-list { padding: 0 var(--space-xs); }
+    .trove-steam-row { grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 6px var(--space-sm); }
+    .trove-vgame-art.is-small { width: 72px; }
+    .trove-steam-row .trove-vgame-art { grid-row: span 2; }
+    .trove-steam-row-actions { grid-column: 2; justify-content: flex-start; }
+    .trove-steam-row .trove-button.is-small { min-height: 44px; padding: 0 var(--space-md); }
+    .trove-steam-on-board { padding: 6px 10px; }
+}
+
+/* Where you stopped: the article reader's "Stopped at" control, the book's "Where you are" dialog, and the spot shown
+   on a card ("Page 112 of 380", "45% read"). */
+.trove-spot { color: var(--accent-blue); font-family: var(--font-machine); font-size: var(--type-micro-size); }
+.trove-article-spot, .trove-book-spot { margin: 0; line-height: 1.3; }
+.trove-spot-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.trove-field-hint { margin: 0; color: var(--text-machine); font-size: var(--type-micro-size); }
+.trove-spot-control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: 10px; }
+.trove-spot-control label { display: flex; align-items: center; gap: var(--space-sm); flex: 1 1 280px; min-width: 0; font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
+.trove-spot-control input[type="range"] { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent-pink); }
+.trove-spot-control input[type="range"]:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; }
+.trove-spot-value { min-width: 4ch; font-family: var(--font-machine); color: var(--text-primary-dark); text-align: right; }
+.trove-spot-status { color: var(--text-machine); font-size: var(--type-micro-size); }
+.trove-spot-dialog { width: min(420px, 100%); }
+.trove-spot-dialog .trove-segmented { align-self: stretch; display: flex; }
+.trove-spot-dialog .trove-segment { flex: 1; justify-content: center; padding: 0 var(--space-sm); }
+.trove-spot-dialog .trove-field input { font-family: var(--font-machine); }
+.trove-spot-dialog .trove-field input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.trove-spot-input { display: flex; align-items: center; gap: var(--space-sm); }
+.trove-spot-input input { width: 12ch; }
+.trove-spot-of { color: var(--text-secondary-dark); font-size: var(--type-label-size); }
+.trove-dialog-actions .trove-spot-clear { margin-right: auto; }
+.trove-player-from { color: var(--text-secondary-dark); }
+@media (max-width: 767px) {
+    .trove-spot-control { padding: var(--space-sm); }
+    .trove-spot-control .trove-button { min-height: 44px; }
+}
+.trove-shelf-item.is-vgame { width: 200px; }
+.trove-shelf-item.is-vgame .trove-vgame-art { border-radius: 8px; transition: transform 0.2s ease; }
+.trove-shelf-item.is-vgame:hover .trove-vgame-art { transform: translateY(-2px); }
+@media (max-width: 767px) { .trove-shelf-item.is-vgame { width: 176px; } }
+
 /* Movies and TV: one board for both, each row with a 2:3 poster (the book cover's card when there's none), a small
    kind tag with a coloured dot, and for a show where you are in it: the next episode and a thin bar of how much is
    watched. A show's page lists its episodes by season, the next one marked, the watched ones ticked and quieter. */

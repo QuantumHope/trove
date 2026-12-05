@@ -9,10 +9,12 @@ and yearly goals. No social features. It is part of the HopeLab bench (`QuantumH
 
 Trove is a client only. Its data model, the YouTube sync and the API are CORA's Trove module (`backend/CORA.Trove` in
 `QuantumHope/CORA`, ADR-126), and CORA serves this app at `/trove/`. Trove has no database and no sign-in: CORA's
-cookie covers it. Its settings (CORA's address, the YouTube key, the channel list) belong to the module and are changed
+cookie covers it. Its settings (CORA's address, the YouTube and Steam keys, the channel list) belong to the module and are changed
 in CORA's Admin → Modules (ADR-131). The one Trove itself can set is CORA's address: `SetupPrompt` asks for it at start
 when `api/setup` says it's missing and the caller can set it (`CanSetCoraAddress`, CORA's admin), and Settings shows
-what is set and reads it again after a save (`ITroveSetup.Changed`).
+what is set and reads it again after a save (`ITroveSetup.Changed`). Each account's Steam profile is the other thing set
+in Trove: Settings → Steam connects it (`IGameLibrary.ConnectSteamAsync`), and only when the module has a Steam key
+(`SteamStatus.KeySet`; `CanSetKey` adds a link to CORA's Admin → Modules).
 
 ## Commands
 
@@ -33,7 +35,9 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `/signin?returnUrl=...`. It turns CORA's 409 (module off) and 502 (module unreachable) into readable messages.
 - `src/Trove.UI` is a Razor class library with every screen, the layout and the theming, so a MAUI Blazor Hybrid shell
   can reuse it later. Put new screens and components here. `HttpPlaythroughLibrary` calls `api/playthroughs`, which is
-  CORA's `/trove/api/playthroughs`; `HttpBookLibrary` calls `api/books` and `api/goals/books/{year}` the same way. `MoviesTv/HttpMoviesTvBoard` calls
+  CORA's `/trove/api/playthroughs`; `HttpBookLibrary` calls `api/books` and `api/goals/books/{year}` the same way, `HttpGameLibrary` calls `api/games` and
+  `api/steam`, and `HttpResumeStore` calls `api/resume/{kind}/{itemId}` (kind is the enum name: `Playthrough`,
+  `Article`, `Book`). `MoviesTv/HttpMoviesTvBoard` calls
   `api/movies-tv`, `api/movies/...` and `api/shows/...` (404 becomes `KeyNotFoundException`, 400 an `ArgumentException`
   for adds, edits and lookups and an `InvalidOperationException` otherwise). `MoviesTv/` also holds the rows, the add
   panel and `MoviesTvRestore` (Undo after Remove, and putting back a show's place); the pages are `Pages/MoviesAndTv`,
@@ -59,12 +63,25 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   `BookExports` (which turns a Goodreads or Audible Library Extractor file into import rows in the browser, by header
   name), and `GoalPace`. CORA's module owns what a move does to a book's reads: moving into Done records the `Today`
   sent with it, and moving out of Done removes only a read on that day. A move with `KeepReads` changes neither, which
-  Undo and `BookRestore` (Undo after Remove) use so a book in Done with no finish day comes back without one. CORA's module keeps a copy of the wire types and rules; keep
-  the two in step.
+  Undo and `BookRestore` (Undo after Remove) use so a book in Done with no finish day comes back without one.
+  `Games/` holds the video game and Steam wire types, `IGameLibrary` and `VideoGameStates` (labels, next step, playtime
+  wording). A video game with `State` null is on the Steam shelf only; the board shows the rest
+  (`Games.razor`, `/library/games`), and `SteamGames.razor` (`/library/games/steam`) is the shelf. A Steam game is never
+  removed, only sent back to the shelf (Move with no state); a typed game is removed.
+  `Resume/` holds resume points: one spot per playthrough (seconds), article (percent) or book (page, percent or
+  audiobook seconds), kept in CORA. `ResumeRules` decides: the newest `At` wins and on a tie CORA's stands; a local
+  spot newer than CORA's is pushed; the device label is "desktop window" (the TroveDesktop user agent), "phone" (a mobile
+  user agent or a narrow touch screen) or "browser". `ResumeFormat` says them ("Page 112 of 380", "45% read",
+  "4:12 in", "from your phone"). In `Trove.UI`, `ResumeSpots` adds this device's label and the clock and turns a failed
+  read into nothing. `player.js` still keeps a local copy per video in `localStorage` as `{s, at, saved}` (an old plain number
+  reads as `at` 0), reports the position to `Watch.razor` every 15 s while playing and on pause or page hide, and
+  `Watch.razor` saves it to CORA. CORA's module deletes a spot when its item moves into Done or is removed; the pages
+  drop it from view the same way and put it back on Undo with its own `At` and device.
   `MoviesTv/` holds the movie and show wire types, `ScreenStates` (columns, forward steps, wishlist) and `ShowProgress`
   (episode codes, the next aired episode, the "Next: S2 E4" line, seasons). Its `RateRequest` has the same name as
   `Playthroughs.RateRequest`, which `_Imports.razor` brings in everywhere, so `Trove.Core.MoviesTv` is imported per file
   and Razor uses a target-typed `new(...)` for it. CORA's module owns what a progress change does to a show's column.
+  CORA's module keeps a copy of the wire types and rules; keep the two in step.
 - `tests/Trove.Tests` covers the theme catalog against Shared's CSS, the layout and the board with bUnit, and the
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens
   headlessly to PNGs (`RenderTests`).
@@ -96,7 +113,7 @@ These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab 
   terms forbid use with an AI-based application. Don't use TMDB anywhere.
 - Sign-in is CORA's; the module sees CORA's forwarded subject, so each account has its own board.
 - Status (Backlog, Up next, In progress, Done, Skipped; the wire names stay New, WatchNext/ReadNext, Reading and Ignored;
-  board games use the words themselves) is separate from ownership (copies). A book counts once in any
+  board games and video games use the words themselves) is separate from ownership (copies). A book counts once in any
   format.
 
 ## Themes

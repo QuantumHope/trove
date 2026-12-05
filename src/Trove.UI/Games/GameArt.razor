@@ -1,0 +1,35 @@
+@* A video game's art: Steam's wide header for a Steam game, or a link typed in. When there's none, or it won't load
+   (Steam's art sometimes doesn't), the name's initials on a tile keep the row's shape, as a book's cover does. *@
+
+<span class="trove-vgame-art @Class @(src is null ? "is-blank" : "")" aria-hidden="true">
+    @if (src is not null)
+    {
+        <img src="@src" alt="" loading="lazy" referrerpolicy="no-referrer" @onerror="() => failed = true" />
+    }
+    else
+    {
+        <span class="trove-vgame-initials">@VideoGameFormat.Initials(Name)</span>
+    }
+</span>
+
+@code {
+    private bool failed;
+    private string? shownUrl;
+
+    [Parameter] public string? Url { get; set; }
+
+    [Parameter] public string Name { get; set; } = "";
+
+    [Parameter] public string? Class { get; set; }
+
+    private string? src => failed || string.IsNullOrWhiteSpace(Url) ? null : Url;
+
+    protected override void OnParametersSet()
+    {
+        if (Url != shownUrl)
+        {
+            shownUrl = Url;
+            failed = false;
+        }
+    }
+}

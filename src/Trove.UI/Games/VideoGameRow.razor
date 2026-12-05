@@ -1,0 +1,104 @@
+@* One video game as a row: its art, name, hours played and when last played, and what marks it apart (Wishlist, a game
+   Steam no longer lists, one the Steam sync brought in). On the right, the same as every kind's row: the next step as
+   one button, Skip (✕) while it's still in Backlog or Up next, and the rest in the ⋯ menu: the other columns, rating,
+   the game on Steam, and Remove (or, for a Steam game, back to the Steam shelf). *@
+
+<article class="trove-row-item has-thumb trove-vgame @(Game.OnWishlist() ? "is-wishlist" : "")" data-vgame="@Game.Id">
+    <GameArt Url="@Game.ImageUrl" Name="@Game.Name" />
+    <div class="trove-row-body">
+        <p class="trove-vgame-name" title="@Game.Name">@Game.Name</p>
+        @if (VideoGameFormat.Facts(Game, Now) is { Length: > 0 } facts)
+        {
+            <p class="trove-vgame-facts">@facts</p>
+        }
+        @if (Game.OnWishlist() || (Game.IsSteam && !Game.OnSteam) || Game.FinishedOn is not null && Game.State == VideoGameState.Done)
+        {
+            <p class="trove-vgame-tags">
+                @if (Game.State == VideoGameState.Done && Game.FinishedOn is { } finished)
+                {
+                    <span class="trove-vgame-finished">@($"Finished {VideoFormat.Day(finished)}")</span>
+                }
+                @if (Game.OnWishlist())
+                {
+                    <span class="trove-game-wishlist">Wishlist</span>
+                }
+                @if (Game.IsSteam && !Game.OnSteam)
+                {
+                    <span class="trove-tag trove-vgame-gone" title="Steam no longer lists this game on your profile.">Not on Steam now</span>
+                }
+            </p>
+        }
+        @if (Game.PulledInBySteam && Game.State == VideoGameState.InProgress)
+        {
+            <p class="trove-vgame-note">From Steam: you played it</p>
+        }
+        @if (Game.Rating is { } rating)
+        {
+            <StarRatingInput Value="rating" ReadOnly="true" Label="@($"Rated {VideoFormat.Stars(rating)} of 5")" />
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (Game.State?.Forward() is { } forward)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-vgame-forward" @onclick="() => OnMove.InvokeAsync((Game, forward.To))"
+                    aria-label="@($"{ButtonLabel(forward.Label)}: {Game.Name}")">@ButtonLabel(forward.Label)</button>
+        }
+        <span class="trove-row-icons">
+            @if (ShowsSkip)
+            {
+                <button type="button" class="trove-icon-button trove-row-skip trove-vgame-skip-button" title="Skip" aria-label="@($"Skip {Game.Name}")"
+                        @onclick="() => OnMove.InvokeAsync((Game, VideoGameState.Skipped))"><span aria-hidden="true">✕</span></button>
+            }
+            <RowMenu Label="@($"More for {Game.Name}")">
+                @foreach (var state in OtherMoves)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Game, state))">@($"Move to {state.Label()}")</button>
+                }
+                @if (Game.State.CanRate())
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-vgame-rate" @onclick="() => OnRate.InvokeAsync(Game)">@(Game.Rating is null ? "Rate…" : "Change rating…")</button>
+                }
+                @if (Game.SteamStoreUrl is { } store)
+                {
+                    <hr class="trove-menu-divider" />
+                    <a role="menuitem" class="trove-menu-item trove-external" href="@store" target="_blank" rel="noopener noreferrer">On Steam ↗</a>
+                }
+                <hr class="trove-menu-divider" />
+                @if (Game.State != VideoGameState.Skipped && !ShowsSkip)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-vgame-skip" @onclick="() => OnMove.InvokeAsync((Game, VideoGameState.Skipped))">Skip</button>
+                }
+                @if (Game.IsSteam)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-vgame-shelve" @onclick="() => OnMove.InvokeAsync((Game, null))">Back to Steam shelf</button>
+                }
+                else
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item is-danger trove-vgame-remove" @onclick="() => OnRemove.InvokeAsync(Game)">Remove</button>
+                }
+            </RowMenu>
+        </span>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public VideoGame Game { get; set; } = default!;
+
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>A move; a null state sends a Steam game back to the Steam shelf.</summary>
+    [Parameter] public EventCallback<(VideoGame Game, VideoGameState? State)> OnMove { get; set; }
+
+    [Parameter] public EventCallback<VideoGame> OnRate { get; set; }
+
+    [Parameter] public EventCallback<VideoGame> OnRemove { get; set; }
+
+    // Skip sits beside the menu while the game is still waiting in Backlog or Up next, as on every kind's row.
+    private bool ShowsSkip => Game.State is VideoGameState.Backlog or VideoGameState.UpNext;
+
+    // The columns the menu offers besides the next step and Skip, which have their own places.
+    private IEnumerable<VideoGameState> OtherMoves => VideoGameStates.Columns.Where(s => s != Game.State && s != Game.State?.Forward()?.To);
+
+    // The core's label reads as a menu item ("Move to Up next"); a button only needs the column's name.
+    private static string ButtonLabel(string label) => label.StartsWith("Move to ", StringComparison.Ordinal) ? label["Move to ".Length..] : label;
+}
