@@ -276,6 +276,23 @@ public sealed class BookBoardTests : BunitContext
     }
 
     [Fact]
+    public void Undoing_a_remove_brings_the_spot_back_on_the_book_as_it_comes_back()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Book, "dune", ResumeUnit.Page, 112, Earlier, "phone"));
+        var page = Render<Books>();
+
+        page.Find("[data-book=dune] .trove-menu-button").Click();
+        page.Find("[data-book=dune] .trove-book-remove").Click();
+        page.Find(".trove-undo button").Click();
+
+        var back = library.Books.Single(b => b.Title == "Dune");
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Book, back.Id, ResumeUnit.Page, 112m, Earlier, "phone"),
+            (save.Kind, save.ItemId, save.Request.Unit, save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.StartsWith("Page 112", page.Find($"[data-book={back.Id}] .trove-spot").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_undo_of_a_remove_that_stops_partway_shows_the_book_and_says_what_to_check()
     {
         library.Books.Add(FakeBookLibrary.Make("twice", "Read Twice", ["Author"], BookState.Done, workKey: "OL1W",

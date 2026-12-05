@@ -559,13 +559,17 @@
 
     private ResumePoint? Forget(string id) => spots.Remove(id, out var spot) ? spot : null;
 
-    // Saves a spot again as it was, so it stays the newest only if nothing newer came meanwhile.
-    private async Task RestoreSpotAsync(ResumePoint? spot)
+    // Saves a spot again as it was, so it stays the newest only if nothing newer came meanwhile. A book that came back
+    // from Remove may have a new id, which the spot goes to. A spot CORA didn't keep shows only when it's a newer one
+    // from elsewhere (CORA keeps none for a book in Done).
+    private async Task RestoreSpotAsync(ResumePoint? spot, string? itemId = null)
     {
-        if (spot is not null
-            && await Spots.TrySaveAsync(spot.Kind, spot.ItemId, spot.Unit, spot.Value, spot.At, spot.Device) is { } result)
+        var id = itemId ?? spot?.ItemId;
+        if (spot is not null && id is not null
+            && await Spots.TrySaveAsync(spot.Kind, id, spot.Unit, spot.Value, spot.At, spot.Device) is { } result
+            && (result.Kept || result.Point.At > spot.At))
         {
-            spots[spot.ItemId] = result.Point;
+            spots[id] = result.Point;
         }
     }
 
@@ -605,20 +609,25 @@
         });
         if (removed)
         {
-            Forget(book.Id);
+            // CORA dropped the spot with the book; Undo saves it again with its own time and device.
+            var spot = Forget(book.Id);
             notice = new Notice($"Removed {book.Title}", Undo: () => SaveAsync(async () =>
             {
+                Book back;
                 try
                 {
-                    var back = await BookRestore.RestoreAsync(Library, book);
-                    Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                    back = await BookRestore.RestoreAsync(Library, book);
                 }
                 catch (BookRestoreIncompleteException ex)
                 {
                     // Show the book as far as it got back, and say what to check.
                     Board = Board! with { Books = [ex.Restored, .. Board.Books.Where(b => b.Id != ex.Restored.Id)] };
+                    await RestoreSpotAsync(spot, ex.Restored.Id);
                     throw;
                 }
+
+                Board = Board! with { Books = [back, .. Board.Books.Where(b => b.Id != back.Id)] };
+                await RestoreSpotAsync(spot, back.Id);
             }));
         }
     }

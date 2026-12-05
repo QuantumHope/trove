@@ -270,12 +270,16 @@
     private ResumePoint? Forget(string id) => spots.Remove(id, out var spot) ? spot : null;
 
     // Saves a spot again as it was, with its own time and device, so it stays the newest only if nothing newer came.
-    private async Task RestoreSpotAsync(ResumePoint? spot)
+    // An article saved again after Remove may have a new id, which the spot goes to. A spot CORA didn't keep shows only
+    // when it's a newer one from elsewhere (CORA keeps none for an article in Done).
+    private async Task RestoreSpotAsync(ResumePoint? spot, string? itemId = null)
     {
-        if (spot is not null
-            && await Spots.TrySaveAsync(spot.Kind, spot.ItemId, spot.Unit, spot.Value, spot.At, spot.Device) is { } result)
+        var id = itemId ?? spot?.ItemId;
+        if (spot is not null && id is not null
+            && await Spots.TrySaveAsync(spot.Kind, id, spot.Unit, spot.Value, spot.At, spot.Device) is { } result
+            && (result.Kept || result.Point.At > spot.At))
         {
-            spots[spot.ItemId] = result.Point;
+            spots[id] = result.Point;
         }
     }
 
@@ -357,14 +361,15 @@
         });
         if (removed)
         {
-            Forget(article.Id);
-            notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article));
+            // CORA dropped the spot with the article; Undo saves it again with its own time and device.
+            var spot = Forget(article.Id);
+            notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article, spot));
         }
     }
 
     // Saves the link again under its title and returns it to its column. Only links you saved can be removed, so the
     // address is all it needs; CORA's part is looked up by address, so it comes back too.
-    private Task PutBackAsync(Article article) =>
+    private Task PutBackAsync(Article article, ResumePoint? spot) =>
         SaveAsync(async () =>
         {
             var result = await Library.AddAsync(new AddArticleRequest(article.Url, article.Title));
@@ -375,6 +380,7 @@
             }
 
             Board = Board! with { Articles = [back, .. Board.Articles.Where(a => a.Id != back.Id)] };
+            await RestoreSpotAsync(spot, back.Id);
         });
 
     /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>

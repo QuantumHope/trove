@@ -53,6 +53,23 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
+    public void Undo_after_remove_brings_the_spot_back_on_the_saved_again_article()
+    {
+        library.Extra = Saved("reading", "https://example.com/r", "Halfway", ReadState.Reading);
+        spots.Put(new ResumePoint(ResumeKind.Article, "reading", ResumeUnit.Percent, 45, Added, "phone"));
+        var page = Render<Articles>();
+
+        Menu(page, "reading");
+        page.Find("[data-article=reading] .trove-article-remove").Click();
+        page.FindAll(".trove-undo button").Single(b => b.TextContent == "Undo").Click();
+
+        // Saved again under a new id, with the spot's own time and device.
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Article, "new", 45m, Added, "phone"), (save.Kind, save.ItemId, save.Request.Value, save.Request.At, save.Request.Device));
+        Assert.Equal("45% read", page.Find("[data-article=new] .trove-spot").TextContent);
+    }
+
+    [Fact]
     public void A_pasted_link_is_saved_and_shows_in_up_next()
     {
         var page = Render<Articles>();
