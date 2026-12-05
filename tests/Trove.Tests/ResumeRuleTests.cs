@@ -51,6 +51,16 @@ public sealed class ResumeRuleTests
     }
 
     [Fact]
+    public void A_local_spot_cora_took_and_no_longer_has_was_cleared_on_purpose()
+    {
+        // Finished on another device: CORA dropped the spot this browser had sent, so it isn't offered or sent back.
+        Assert.Null(ResumeRules.Choose(null, new LocalSpot(2_400, Noon, Saved: true)));
+
+        // CORA still having one, newest wins as usual.
+        Assert.True(ResumeRules.Choose(Point(60, Noon.AddMinutes(-5)), new LocalSpot(2_400, Noon, Saved: true))!.PushLocal);
+    }
+
+    [Fact]
     public void On_a_tie_cora_stands()
     {
         var choice = ResumeRules.Choose(Point(100, Noon), new LocalSpot(200, Noon));

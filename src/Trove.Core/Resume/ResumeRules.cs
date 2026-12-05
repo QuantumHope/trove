@@ -4,7 +4,9 @@ namespace Trove.Core.Resume;
 
 /// <summary>A spot this browser kept for itself, such as the player's own copy for a video.</summary>
 /// <param name="At">When it was taken; <see cref="DateTimeOffset.UnixEpoch"/> for one saved before spots had a time.</param>
-public sealed record LocalSpot(decimal Value, DateTimeOffset At);
+/// <param name="Saved">CORA took this very spot. When CORA has none now, it was cleared on purpose (the video finished
+/// or moved to Done somewhere), so this copy is stale and isn't offered or sent back.</param>
+public sealed record LocalSpot(decimal Value, DateTimeOffset At, bool Saved = false);
 
 /// <summary>Where to pick up, and whether this browser's own spot should go to CORA because CORA's is older or missing.</summary>
 public sealed record ResumeChoice(decimal Value, DateTimeOffset At, string? Device, bool FromServer, bool PushLocal);
@@ -34,12 +36,13 @@ public static class ResumeRules
         };
 
     /// <summary>
-    /// Newest wins between CORA's point and this browser's own. A local spot that's newer than CORA's (or with nothing in
-    /// CORA) is pushed, so a save that failed earlier reaches CORA on the next open. On a tie CORA's stands.
+    /// Newest wins between CORA's point and this browser's own. A local spot that's newer than CORA's is pushed, so a
+    /// save that failed earlier reaches CORA on the next open. With nothing in CORA, only a local spot CORA never took
+    /// is pushed: one CORA took and no longer has was cleared on purpose. On a tie CORA's stands.
     /// </summary>
     public static ResumeChoice? Choose(ResumePoint? server, LocalSpot? local)
     {
-        if (local is { Value: > 0 } mine && (server is null || mine.At > server.At))
+        if (local is { Value: > 0 } mine && (server is null ? !mine.Saved : mine.At > server.At))
         {
             return new ResumeChoice(mine.Value, mine.At, null, FromServer: false, PushLocal: true);
         }

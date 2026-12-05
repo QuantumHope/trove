@@ -287,6 +287,12 @@
         {
             await Games.DisconnectSteamAsync();
             confirmingDisconnect = false;
+            // Disconnected whether or not the read that follows works, so the profile never shows under the note.
+            if (steam is not null)
+            {
+                Show(steam with { SteamId = null, PersonaName = null, AvatarUrl = null, ProfileUrl = null, ShelfCount = 0, LastSyncedAt = null, LastError = null });
+            }
+
             await LoadSteamAsync();
             steamNote = "Steam is disconnected. The games on your board stayed.";
         });

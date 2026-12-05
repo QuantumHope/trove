@@ -191,14 +191,28 @@
         }
 
         var serverPoint = await point;
-        if (shown.State == WatchState.Done || ResumeRules.Choose(serverPoint, local) is not { } choice)
+        ResumeChoice? choice;
+        if (shown.State == WatchState.Done)
+        {
+            // CORA keeps no spot for a finished video, so a rewatch's spot lives only in this browser: offer it, and
+            // send it nowhere.
+            choice = local is { Value: > 0, Saved: false } rewatch
+                ? new ResumeChoice(rewatch.Value, rewatch.At, null, FromServer: false, PushLocal: false)
+                : null;
+        }
+        else
+        {
+            choice = ResumeRules.Choose(serverPoint, local);
+        }
+
+        if (choice is null)
         {
             return;
         }
 
         if (choice.PushLocal)
         {
-            _ = Spots.TrySaveAsync(ResumeKind.Playthrough, shown.VideoId, ResumeUnit.Seconds, choice.Value, choice.At);
+            _ = SaveSpotAsync(shown.VideoId, (int)choice.Value, choice.At);
         }
 
         var seconds = (int)choice.Value;
@@ -302,7 +316,27 @@
         if (video is { State: not WatchState.Done } playing && !finishing && seconds > 5)
         {
             // A save that fails leaves the browser's own copy, which the next open sends.
-            await Spots.TrySaveAsync(ResumeKind.Playthrough, playing.VideoId, ResumeUnit.Seconds, seconds);
+            await SaveSpotAsync(playing.VideoId, seconds);
+        }
+    }
+
+    // Saves the spot to CORA and, once CORA has it, marks this browser's copy as taken, so a copy left behind after the
+    // video is finished elsewhere is never sent back. It imports the player script itself, since the page may be closing.
+    private async Task SaveSpotAsync(string videoId, int seconds, DateTimeOffset? at = null)
+    {
+        if (await Spots.TrySaveAsync(ResumeKind.Playthrough, videoId, ResumeUnit.Seconds, seconds, at) is not { Kept: true })
+        {
+            return;
+        }
+
+        try
+        {
+            await using var script = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/player.js");
+            await script.InvokeVoidAsync("markSaved", videoId, seconds);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException or NullReferenceException)
+        {
+            // The copy stays unmarked; CORA's own spot is newer, so it isn't sent again while CORA has one.
         }
     }
 
@@ -416,7 +450,7 @@
             if (last > 5 && video is { State: not WatchState.Done } closing)
             {
                 // The page is closing: send the last spot without holding it up.
-                _ = Spots.TrySaveAsync(ResumeKind.Playthrough, closing.VideoId, ResumeUnit.Seconds, last);
+                _ = SaveSpotAsync(closing.VideoId, last);
             }
         }
 

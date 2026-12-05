@@ -42,6 +42,9 @@ internal sealed class FakeGameLibrary : IGameLibrary
 
     public void Disconnect() => Status = Status with { SteamId = null, PersonaName = null, ShelfCount = 0, LastSyncedAt = null };
 
+    /// <summary>Adds a game behind the page's back, as a Steam sync or another device would.</summary>
+    public void Seed(VideoGame game) => games.Add(game);
+
     public VideoGame Find(string id) => games.FirstOrDefault(g => g.Id == id) ?? throw new KeyNotFoundException("That game isn't in Trove any more.");
 
     public Task<GameBoard> GetBoardAsync(CancellationToken cancellationToken = default)

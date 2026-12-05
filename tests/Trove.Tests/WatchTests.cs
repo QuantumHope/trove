@@ -239,6 +239,40 @@ public sealed class WatchTests : BunitContext
     }
 
     [Fact]
+    public void A_spot_this_browser_sent_to_cora_is_marked_once_cora_has_it()
+    {
+        var page = Open();
+        page.Find(".trove-player-poster").Click();
+
+        page.InvokeAsync(() => page.Instance.OnPosition(1_234));
+
+        var mark = module.Invocations.Single(i => i.Identifier == "markSaved");
+        Assert.Equal(["a", 1_234], mark.Arguments);
+    }
+
+    [Fact]
+    public void A_spot_cora_dropped_after_taking_it_is_not_offered_or_sent_back()
+    {
+        module.Setup<BrowserSpot?>("localPoint", _ => true).SetResult(new BrowserSpot(2_400, DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds(), Saved: true));
+        var page = Open();
+
+        page.WaitForAssertion(() => Assert.Contains(module.Invocations, i => i.Identifier == "localPoint"));
+        Assert.StartsWith("Play", page.Find(".trove-player-hint").TextContent.Trim(), StringComparison.Ordinal);
+        Assert.Empty(resume.Saves);
+    }
+
+    [Fact]
+    public void A_finished_video_offers_this_browsers_rewatch_spot_and_keeps_it_out_of_cora()
+    {
+        library.Start("a", WatchState.Done, 4m, DateOnly.FromDateTime(DateTime.Today));
+        module.Setup<BrowserSpot?>("localPoint", _ => true).SetResult(new BrowserSpot(4_200, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var page = Open();
+
+        page.WaitForAssertion(() => Assert.Equal("Pick up at 1:10:00", page.Find(".trove-player-hint").TextContent.Trim()));
+        Assert.Empty(resume.Saves);
+    }
+
+    [Fact]
     public void Reaching_the_end_forgets_the_spot_in_cora_too()
     {
         resume.Put(new ResumePoint(ResumeKind.Playthrough, "a", ResumeUnit.Seconds, 3_730, DateTimeOffset.UtcNow, "phone"));

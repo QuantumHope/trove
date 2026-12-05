@@ -344,8 +344,17 @@
     // Types the game in again, then puts it back in its column with its rating.
     private async Task RestoreAsync(VideoGame game)
     {
-        var back = (await Library.AddAsync(new AddVideoGameRequest(game.Name, game.Owned, game.ImageUrl))).Game;
+        var result = await Library.AddAsync(new AddVideoGameRequest(game.Name, game.Owned, game.ImageUrl));
+        var back = result.Game;
         Put(back);
+        if (result.AlreadyAdded)
+        {
+            // Another game by that name came in meanwhile (from Steam, or typed again). It keeps its own column and
+            // rating rather than taking the removed one's.
+            message = $"A game called {game.Name} is already here, so the removed one didn't come back.";
+            return;
+        }
+
         try
         {
             if (back.State != game.State)

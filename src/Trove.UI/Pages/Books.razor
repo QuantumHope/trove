@@ -551,8 +551,10 @@
             }
             else
             {
-                // The spot just saved is newer, so it goes first; then the old one is the only one.
+                // The spot just saved is newer, so it goes first; then the old one is the only one. The card follows
+                // each step, so a save that fails after the delete shows no spot, as CORA has none.
                 await Spots.DeleteAsync(ResumeKind.Book, book.Id);
+                spots.Remove(book.Id);
                 spots[book.Id] = (await Spots.SaveAsync(before.Kind, before.ItemId, before.Unit, before.Value, before.At, before.Device)).Point;
             }
         }, "That spot didn't go back.");

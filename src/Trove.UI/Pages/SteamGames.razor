@@ -207,7 +207,14 @@ else
         }
         catch (JsonException)
         {
-            loadError = UnreadableAnswer;
+            if (Shelf is null)
+            {
+                loadError = UnreadableAnswer;
+            }
+            else
+            {
+                message = $"The Steam shelf didn't refresh. {UnreadableAnswer}";
+            }
         }
     }
 

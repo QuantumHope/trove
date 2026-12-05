@@ -36,8 +36,10 @@ function loadApi() {
 const key = id => `trove.resume.${id}`;
 
 /**
- * The spot this browser kept for a video, as { seconds, at } with `at` in milliseconds since 1970, or null. A spot
- * saved before spots had a time (a plain number) comes back with at = 0, so any spot CORA has wins over it.
+ * The spot this browser kept for a video, as { seconds, at, saved } with `at` in milliseconds since 1970, or null. A
+ * spot saved before spots had a time (a plain number) comes back with at = 0, so any spot CORA has wins over it.
+ * `saved` says CORA took this very spot, so when CORA has none now it was cleared on purpose (finished elsewhere) and
+ * must not be sent back.
  */
 export function localPoint(videoId) {
     try {
@@ -47,14 +49,16 @@ export function localPoint(videoId) {
         }
         let seconds;
         let at = 0;
+        let saved = false;
         const parsed = JSON.parse(raw);
         if (typeof parsed === "number") {
             seconds = parsed;
         } else if (parsed && typeof parsed === "object") {
             seconds = Number(parsed.s);
             at = Number(parsed.at) || 0;
+            saved = parsed.saved === true;
         }
-        return Number.isFinite(seconds) && seconds > 0 ? { seconds: Math.floor(seconds), at } : null;
+        return Number.isFinite(seconds) && seconds > 0 ? { seconds: Math.floor(seconds), at, saved } : null;
     } catch {
         return null;
     }
@@ -67,6 +71,19 @@ function save(videoId, seconds) {
         }
     } catch {
         // Private windows can refuse storage; CORA keeps the spot too.
+    }
+}
+
+/** Marks this browser's spot as taken by CORA, if it's still the spot that was sent (a newer one stays unsent). */
+export function markSaved(videoId, seconds) {
+    try {
+        const raw = localStorage.getItem(key(videoId));
+        const parsed = raw === null ? null : JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && Math.floor(Number(parsed.s)) === Math.floor(seconds)) {
+            parsed.saved = true;
+            localStorage.setItem(key(videoId), JSON.stringify(parsed));
+        }
+    } catch {
     }
 }
 

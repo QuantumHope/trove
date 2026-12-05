@@ -141,6 +141,23 @@ public sealed class GameBoardTests : BunitContext
     }
 
     [Fact]
+    public void Undo_after_remove_leaves_a_game_of_the_same_name_that_arrived_meanwhile_alone()
+    {
+        var page = Render<Games>();
+        page.Find("[data-vgame=zelda] .trove-menu-button").Click();
+        page.Find("[data-vgame=zelda] .trove-vgame-remove").Click();
+
+        // Steam brings in a game with the same name before Undo is pressed.
+        library.Seed(Steam("totk", "Tears of the Kingdom", 1, VideoGameState.Backlog));
+        page.Find(".trove-undo-action").Click();
+
+        Assert.Empty(library.Moves);
+        Assert.Empty(library.Ratings);
+        Assert.Contains("already here", page.Markup, StringComparison.Ordinal);
+        Assert.Contains("Tears of the Kingdom", page.Find("[aria-label=Backlog]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_filter_shows_every_game_the_owned_ones_or_the_wishlist()
     {
         var page = Render<Games>();
