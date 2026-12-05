@@ -63,6 +63,20 @@ Each game has its own page listing its plays. CORA's Trove module keeps the shel
 ![Adding a board game](docs/screenshots/board-games-add.png)
 ![A board game's page](docs/screenshots/board-game.png)
 
+**Movies and TV** (Library → Movies and TV, `/trove/library/movies-tv`): one board for both, told apart by a kind tag
+and a Movies / TV filter beside the All / Owned / Wishlist one. Search Wikidata for a movie or TVmaze for a show and
+pick it, or type either in. A movie's ✓ Watched moves it to Done with the day and asks for a rating. A show keeps your
+place: its ✓ Watched button marks the next aired episode, the show's page lists every season with "Watched up to here",
+and watching the last episode of an ended show moves it to Done and asks for a rating. A running show's page fetches new
+episodes from TVmaze when its list is over three days old, or at once with "Check for new episodes". Every change can be
+undone from the notice it leaves. Neither Wikidata nor TVmaze needs a key; show details come from
+[TVmaze](https://www.tvmaze.com) (CC BY-SA), and each show's page links back to it.
+
+![Movies and TV](docs/screenshots/movies-tv.png)
+![Adding a movie or show](docs/screenshots/movies-tv-add.png)
+![A show's page](docs/screenshots/show.png)
+![A movie's page](docs/screenshots/movie.png)
+
 **Video games** (Library → Games, `/trove/library/games`) sit on the same five columns, with a rating and a finish day
 like the other kinds. Connect your Steam profile under **Settings → Steam** (paste your profile link or Steam ID) and
 CORA brings in every game you own with its playtime. They wait on the **Steam shelf**

@@ -1,0 +1,601 @@
+@page "/library/shows/{Id}"
+@inject IMoviesTvBoard Board
+@inject TimeProvider Time
+@inject NavigationManager Navigation
+@using System.Text.Json
+@using Trove.Core.MoviesTv
+
+@* A show's own page: its details and rating, where you are in it, and every episode by season. Any episode can be the
+   last one watched ("Watched up to here"); the last one watched can be unmarked, which steps back one. *@
+
+<PageTitle>@(detail?.Show.Title ?? "Show") · Trove</PageTitle>
+
+<a class="trove-back" href="library/movies-tv">← Movies and TV</a>
+
+@if (detail is null)
+{
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>@loadError</span>
+            @if (!missing)
+            {
+                <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+@if (removed)
+{
+    <section class="trove-viewer-panel trove-screen-removed" aria-live="polite">
+        <h1>@Show.Title is off the board</h1>
+        <p>@(Show.WatchedThrough is { } through ? $"Your place in it ({through.Code()}) and its rating went with it." : "Its rating went with it.") Put it back to keep them.</p>
+        <div class="trove-viewer-panel-actions">
+            <button type="button" class="trove-button is-primary trove-put-back" disabled="@restoring" @onclick="PutBackAsync">@(restoring ? "Putting it back…" : "Put it back")</button>
+            <a class="trove-button" href="library/movies-tv">Back to Movies and TV</a>
+        </div>
+    </section>
+    @if (message is not null)
+    {
+        <div class="trove-banner is-error" role="alert"><span>@message</span></div>
+    }
+    <UndoToast Notice="notice" OnClosed="() => notice = null" />
+    return;
+}
+
+<article class="trove-screen-detail trove-show-detail" data-show="@Show.Id">
+    <Poster Url="@Show.ImageUrl" Title="@Show.Title" Class="is-large" />
+    <div class="trove-screen-heading">
+        <p class="trove-screen-facts">
+            <span class="trove-kind-tag is-tv">TV</span>
+            @if (ScreenFormat.Facts(Show) is { Length: > 0 } facts)
+            {
+                <span>@facts</span>
+            }
+        </p>
+        <h1>@Show.Title</h1>
+        <p class="trove-game-state">
+            <span class="trove-tag">@Show.State.Label()</span>
+            @if (Show.Owned)
+            {
+                <span class="trove-game-owned">Owned</span>
+            }
+            else if (Show.OnWishlist())
+            {
+                <span class="trove-game-wishlist">Wishlist</span>
+            }
+        </p>
+    </div>
+    <div class="trove-screen-detail-body">
+        <StarRatingInput Value="Show.Rating" ValueChanged="RateAsync" Label="Your rating" />
+
+        @if (Show.EpisodeCount > 0)
+        {
+            var line = Show.Line(Today);
+            <div class="trove-show-summary is-@line.Kind.ToString().ToLowerInvariant()">
+                <p class="trove-show-line">
+                    <span class="trove-show-lead">@line.Lead</span>
+                    @if (line.EpisodeName is { } name)
+                    {
+                        <span class="trove-show-episode">@name</span>
+                    }
+                </p>
+                <div class="trove-show-progress">
+                    <span class="trove-show-bar" aria-hidden="true"><span style="width: @(Show.Percent())%"></span></span>
+                    <span class="trove-show-count">@Show.WatchedLine()</span>
+                </div>
+            </div>
+        }
+
+        <div class="trove-game-detail-actions">
+            @if (Show.NextToWatch(Today) is { } next)
+            {
+                <button type="button" class="trove-button is-primary trove-show-watched" disabled="@saving" @onclick="() => MarkAsync(next)">✓ Watched @next.Code()</button>
+            }
+            @if (Show.TvmazeId is not null)
+            {
+                <button type="button" class="trove-button trove-show-refresh" disabled="@refreshing" @onclick="RefreshAsync">@(refreshing ? "Checking…" : "Check for new episodes")</button>
+            }
+            <label class="trove-state-pick">
+                <span class="trove-visually-hidden">Move to</span>
+                <select @key="selectKey" class="trove-select trove-state-select" value="@Show.State" @onchange="PickStateAsync" aria-label="Where it is on the board">
+                    @foreach (var state in ScreenStates.All)
+                    {
+                        <option value="@state" selected="@(state == Show.State)">@state.Label()</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="trove-button trove-screen-edit" aria-expanded="@(editing is not null ? "true" : "false")" @onclick="ToggleEdit">Edit details</button>
+            <button type="button" class="trove-button is-quiet trove-danger-button trove-screen-remove" @onclick="RemoveAsync">Remove</button>
+        </div>
+        @if (Show.TvmazeUrl is { } tvmaze)
+        {
+            <p class="trove-screen-links">
+                <a class="trove-match-source trove-tvmaze-link" href="@tvmaze" target="_blank" rel="noopener noreferrer">Details from TVmaze ↗</a>
+                @if (Show.EpisodesCheckedAt is { } checkedAt)
+                {
+                    <span class="trove-screen-checked">Episodes checked @ScreenFormat.Checked(checkedAt, Time.GetUtcNow())</span>
+                }
+            </p>
+        }
+    </div>
+</article>
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (editing is not null)
+{
+    <form class="trove-add-panel trove-game-form trove-screen-form" @onsubmit="SaveDetailsAsync" @onsubmit:preventDefault aria-labelledby="edit-show-heading">
+        <div class="trove-add-head">
+            <h2 id="edit-show-heading" class="trove-add-heading">Edit details</h2>
+        </div>
+        <ShowDetailsFields Form="editing" IdPrefix="edit-show" />
+        <label class="trove-add-cora">
+            <input type="checkbox" @bind="editing.Owned" />
+            <span>I own a copy</span>
+        </label>
+        @if (editError is not null)
+        {
+            <p class="trove-field-error" role="alert">@editError</p>
+        }
+        <div class="trove-form-actions">
+            <button type="button" class="trove-button is-quiet" @onclick="() => editing = null">Cancel</button>
+            <button type="submit" class="trove-button is-primary trove-edit-save" disabled="@savingDetails">@(savingDetails ? "Saving…" : "Save")</button>
+        </div>
+    </form>
+}
+
+<section class="trove-plays trove-episodes" aria-labelledby="episodes-heading">
+    <h2 id="episodes-heading" class="trove-column-head">Episodes <span class="trove-count-pill">@detail.Episodes.Count</span></h2>
+    @if (detail.Episodes.Count == 0)
+    {
+        <p class="trove-empty">
+            @if (Show.TvmazeId is null)
+            {
+                <span>This show was typed in, so Trove has no episode list for it. Move it along the board by hand, or remove it and add it again from TVmaze to track each episode.</span>
+            }
+            else
+            {
+                <span>TVmaze's episode list isn't here yet. Check for new episodes to load it.</span>
+            }
+        </p>
+    }
+    else
+    {
+        @foreach (var season in seasons)
+        {
+            var watched = season.WatchedCount(Show.WatchedThrough);
+            var done = watched == season.Episodes.Count;
+            <details class="trove-season @(done ? "is-done" : "")" open="@IsOpen(season)" data-season="@season.Number">
+                <summary class="trove-season-head">
+                    <span class="trove-season-name">Season @season.Number</span>
+                    <span class="trove-season-count">@(done ? $"✓ All {season.Episodes.Count} watched" : $"{watched} of {season.Episodes.Count} watched")</span>
+                </summary>
+                <ol class="trove-episode-list">
+                    @foreach (var episode in season.Episodes)
+                    {
+                        var isWatched = episode.IsWatched(Show.WatchedThrough);
+                        var isLast = episode.IsWatchedThrough(Show.WatchedThrough);
+                        var isNext = Show.NextEpisode is { } n && n.Season == episode.Season && n.Number == episode.Number;
+                        var aired = episode.HasAired(Today);
+                        <li class="trove-episode @(isWatched ? "is-watched" : "") @(isNext ? "is-next" : "") @(aired ? "" : "is-upcoming")" data-episode="@episode.Code()">
+                            <span class="trove-episode-mark" aria-hidden="true">@(isWatched ? "✓" : "")</span>
+                            <div class="trove-episode-body">
+                                <p class="trove-episode-title">
+                                    <span class="trove-episode-code">E@(episode.Number)</span>
+                                    <span class="trove-episode-name">@(string.IsNullOrWhiteSpace(episode.Name) ? $"Episode {episode.Number}" : episode.Name)</span>
+                                    @if (isNext)
+                                    {
+                                        <span class="trove-episode-next">Next</span>
+                                    }
+                                </p>
+                                <p class="trove-episode-facts">
+                                    @if (!aired)
+                                    {
+                                        <span>@(char.ToUpperInvariant(ShowProgress.AirsLine(episode)[0]) + ShowProgress.AirsLine(episode)[1..])</span>
+                                        @if (ScreenFormat.Runtime(episode.RuntimeMinutes) is { } length)
+                                        {
+                                            <span> · @length</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @ScreenFormat.EpisodeFacts(episode)
+                                    }
+                                </p>
+                            </div>
+                            @if (isLast)
+                            {
+                                <button type="button" class="trove-button is-small is-quiet trove-episode-unmark" disabled="@saving"
+                                        aria-label="@($"Unmark {episode.Code()}")" @onclick="() => UnmarkAsync(episode)">Unmark</button>
+                            }
+                            else if (!isWatched && aired)
+                            {
+                                <button type="button" class="trove-button is-small trove-episode-upto" disabled="@saving"
+                                        aria-label="@($"Watched up to {episode.Code()}")" @onclick="() => MarkAsync(episode)">Watched up to here</button>
+                            }
+                        </li>
+                    }
+                </ol>
+            </details>
+        }
+    }
+</section>
+
+@if (finishedAsk)
+{
+    <RatingDialog Subject="@Show.Title" Heading="Finished! Rate it" Initial="Show.Rating" OnDone="RateFinishedAsync" OnCancel="() => finishedAsk = false" />
+}
+
+@if (doneAsk)
+{
+    <RatingDialog Subject="@Show.Title" Initial="Show.Rating" OnDone="MoveToDoneAsync" OnCancel="CancelDone" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    private ShowDetail? detail;
+    private string? loadError;
+    private bool missing;
+    private string? message;
+    private Notice? notice;
+    private ShowDetailsForm? editing;
+    private string? editError;
+    private bool savingDetails;
+    private bool saving;
+    private bool refreshing;
+    private bool removed;
+    private bool restoring;
+    private bool finishedAsk;
+    private bool doneAsk;
+    private int selectKey;
+    private Func<Task>? finishUndo;
+    private IReadOnlyList<Season> seasons = [];
+
+    [Parameter] public string Id { get; set; } = "";
+
+    private Show Show => detail!.Show;
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    // The page can be reused for another show: what was open for the last one (its form, the finish questions, their
+    // Undo) goes, unless the new id is the one a put-back just moved to, whose notice carries over.
+    private string? shownId;
+    private string? arrivingAt;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Id != shownId)
+        {
+            var carried = Id == arrivingAt;
+            shownId = Id;
+            arrivingAt = null;
+            editing = null;
+            editError = null;
+            finishedAsk = false;
+            doneAsk = false;
+            finishUndo = null;
+            if (!carried)
+            {
+                detail = null;
+                seasons = [];
+                notice = null;
+                message = null;
+            }
+        }
+
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        missing = false;
+        removed = false;
+        try
+        {
+            Set(await Board.GetShowAsync(Id));
+        }
+        catch (KeyNotFoundException)
+        {
+            missing = true;
+            detail = null;
+            loadError = "That show isn't on the board any more.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = $"The show didn't load. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private void Set(ShowDetail value)
+    {
+        detail = value;
+        seasons = ShowProgress.Seasons(value.Episodes);
+    }
+
+    private void Set(Show show) => detail = detail! with { Show = show };
+
+    // Open: the season the next episode is in; when caught up, the last one. Seasons all watched stay folded.
+    private bool IsOpen(Season season)
+    {
+        var at = Show.NextEpisode?.Season ?? seasons[^1].Number;
+        return season.Number == at || (seasons.Count <= 2 && season.WatchedCount(Show.WatchedThrough) < season.Episodes.Count);
+    }
+
+    private Task MarkAsync(Episode episode) => SetProgressAsync(episode.Ref(), $"Marked watched up to {episode.Code()}");
+
+    private Task UnmarkAsync(Episode episode)
+    {
+        var back = ShowProgress.Before(detail!.Episodes, episode.Ref());
+        return SetProgressAsync(back, back is null ? "Cleared your progress" : $"Unmarked {episode.Code()}");
+    }
+
+    private async Task SetProgressAsync(EpisodeRef? through, string text)
+    {
+        var before = Show;
+        saving = true;
+        try
+        {
+            if (!await SaveAsync(async () => Set(await Board.SetProgressAsync(before.Id, new ProgressRequest(through?.Season, through?.Number, Today)))))
+            {
+                return;
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+
+        Func<Task> undo = () => SaveAsync(() => MoviesTvRestore.ProgressBackAsync(Board, before, Today, Set));
+        if (Show.State == ScreenState.Done && before.State != ScreenState.Done)
+        {
+            // The last episode of a show that has ended finishes it: ask for a rating, as the board does.
+            notice = new Notice($"{text}. You've finished {before.Title}.", Undo: undo);
+            finishUndo = undo;
+            finishedAsk = true;
+            return;
+        }
+
+        var moved = Show.State != before.State ? $". It's in {Show.State.Label()} now" : "";
+        notice = new Notice($"{text}{moved}", Undo: undo);
+    }
+
+    private async Task RateFinishedAsync(decimal? stars)
+    {
+        finishedAsk = false;
+        var before = Show;
+        if (stars == before.Rating)
+        {
+            return;
+        }
+
+        var undo = finishUndo;
+        if (await SaveAsync(async () => Set(await Board.RateShowAsync(before.Id, new(stars)))))
+        {
+            notice = new Notice(stars is { } s ? $"Finished and rated {VideoFormat.Stars(s)} of 5" : "Finished", Undo: undo);
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var before = Show;
+        refreshing = true;
+        try
+        {
+            ShowDetail? fresh = null;
+            if (await SaveAsync(async () => fresh = await Board.RefreshShowAsync(before.Id)) && fresh is not null)
+            {
+                Set(fresh);
+                var added = fresh.Show.EpisodeCount - before.EpisodeCount;
+                notice = new Notice(added switch
+                {
+                    > 1 => $"{added} new episodes",
+                    1 => "1 new episode",
+                    _ => "No new episodes yet. The list is up to date.",
+                });
+            }
+        }
+        finally
+        {
+            refreshing = false;
+        }
+    }
+
+    private async Task PickStateAsync(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<ScreenState>(e.Value?.ToString(), out var state) || state == Show.State)
+        {
+            return;
+        }
+
+        if (state == ScreenState.Done)
+        {
+            doneAsk = true;
+            return;
+        }
+
+        await MoveAsync(state);
+        selectKey++;
+    }
+
+    private void CancelDone()
+    {
+        doneAsk = false;
+        selectKey++;
+    }
+
+    private async Task MoveToDoneAsync(decimal? stars)
+    {
+        doneAsk = false;
+        await MoveAsync(ScreenState.Done, stars, rate: true);
+        selectKey++; // the status list shows where the show is, whether the move saved or not
+    }
+
+    private async Task MoveAsync(ScreenState state, decimal? newRating = null, bool rate = false)
+    {
+        var before = Show;
+        if (!await SaveAsync(async () => Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(state)))))
+        {
+            return;
+        }
+
+        notice = new Notice($"Moved to {state.Label()}", Undo: () => SaveAsync(async () =>
+        {
+            Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State)));
+            if (Show.Rating != before.Rating)
+            {
+                Set(await Board.RateShowAsync(before.Id, new(before.Rating)));
+            }
+        }));
+
+        // The rating is a second step: if it fails, the move still stands, with its Undo.
+        if (rate && newRating != Show.Rating)
+        {
+            await SaveAsync(async () => Set(await Board.RateShowAsync(before.Id, new(newRating))),
+                partly: $"Moved to {state.Label()}, but the rating didn't save.");
+        }
+    }
+
+    private async Task RateAsync(decimal? stars)
+    {
+        var before = Show;
+        if (await SaveAsync(async () => Set(await Board.RateShowAsync(before.Id, new(stars)))))
+        {
+            notice = new Notice(stars is { } s ? $"Rated {VideoFormat.Stars(s)} of 5" : "Cleared the rating",
+                Undo: () => SaveAsync(async () => Set(await Board.RateShowAsync(before.Id, new(before.Rating)))));
+        }
+    }
+
+    private void ToggleEdit()
+    {
+        editing = editing is null ? ShowDetailsForm.From(Show) : null;
+        editError = null;
+    }
+
+    private async Task SaveDetailsAsync()
+    {
+        savingDetails = true;
+        editError = null;
+        var before = Show;
+        try
+        {
+            Set(await Board.UpdateShowAsync(before.Id, editing!.ToUpdate()));
+            editing = null;
+            notice = new Notice("Saved the details",
+                Undo: () => SaveAsync(async () => Set(await Board.UpdateShowAsync(before.Id, ShowDetailsForm.From(before).ToUpdate()))));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
+        {
+            editError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            editError = UnreadableAnswer;
+        }
+        finally
+        {
+            savingDetails = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        var gone = Show;
+        if (await SaveAsync(() => Board.RemoveShowAsync(gone.Id)))
+        {
+            removed = true;
+            editing = null;
+            notice = new Notice($"Removed {gone.Title}", Undo: PutBackAsync);
+        }
+    }
+
+    // The show comes back with a new id (and, from TVmaze, its episodes read again), so the page loads its new address.
+    private async Task PutBackAsync()
+    {
+        var gone = Show;
+        restoring = true;
+        try
+        {
+            Show? back = null;
+            var kept = true;
+            var whole = await SaveAsync(async () => (back, kept) = await MoviesTvRestore.PutBackAsync(Board, gone, Today, s => back = s));
+            if (back is not null)
+            {
+                // Even when a later step failed, the show is on the board again: go to it, and say what didn't come back.
+                if (whole)
+                {
+                    notice = new Notice($"{back.Title} is back on the board");
+                }
+                else
+                {
+                    message = $"{back.Title} is back on the board, but not all of it saved. Check its column, place and rating.";
+                }
+
+                if (whole && !kept)
+                {
+                    message = $"TVmaze's episode list didn't come back with it, so your place ({gone.WatchedThrough!.Code()}) couldn't be put back. Check for new episodes, then mark it again.";
+                }
+
+                if (back.Id != Id)
+                {
+                    arrivingAt = back.Id;
+                    Navigation.NavigateTo("library/shows/" + Uri.EscapeDataString(back.Id), replace: true);
+                }
+                else
+                {
+                    await LoadAsync();
+                }
+            }
+        }
+        finally
+        {
+            restoring = false;
+        }
+    }
+
+    /// <param name="partly">For a second step after one that saved: what to say first, and the notice (with its Undo
+    /// for the step that saved) stays.</param>
+    private async Task<bool> SaveAsync(Func<Task> change, string? partly = null)
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = partly is null ? null : notice;
+            message = $"{partly ?? "That change didn't save."} {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = partly is null ? null : notice;
+            message = partly is null ? UnreadableAnswer : $"{partly} {UnreadableAnswer}";
+        }
+
+        return false;
+    }
+}

@@ -29,7 +29,7 @@ flowchart LR
 The columns were renamed in the app after the module's first kinds shipped. The JSON kept the old names so nothing
 stored had to change, so each kind has its own words on the wire. The app shows the same five everywhere.
 
-| Shown as | Playthroughs | Articles and books | Board games and video games |
+| Shown as | Playthroughs | Articles and books | Board games, video games, movies and TV |
 | --- | --- | --- | --- |
 | Backlog | `New` | `New` | `Backlog` |
 | Up next | `WatchNext` | `ReadNext` | `UpNext` |
@@ -37,7 +37,7 @@ stored had to change, so each kind has its own words on the wire. The app shows 
 | Done | `Done` | `Done` | `Done` |
 | Skipped | `Ignored` | `Ignored` | `Skipped` |
 
-A new kind uses the words themselves, as board games do.
+A new kind uses the words themselves, as board games and movies and TV do.
 
 ## What each kind does
 
@@ -47,6 +47,7 @@ A new kind uses the words themselves, as board games do.
 | **Reading list** | Links you add, and posts from CORA's feeds that send to Trove | none | Day read, the same way | Shows whether CORA has read the page, and offers to send it |
 | **Books** | Open Library search, typed in, or a Goodreads or Audible import | 0.25 to 5 stars, any column | A read per finish | One book whatever the format; print, ebook and audiobook are ticks |
 | **Board games** | Wikidata search, or typed in | 0.25 to 5 stars, any column | none; plays carry their own days | Owned or wishlist; plays are progress |
+| **Movies and TV** | Wikidata search for a movie, TVmaze search for a show, or typed in | 0.25 to 5 stars, any column | A movie's day watched; a show keeps the last episode watched | One board for both, told apart by a kind tag; owned or wishlist |
 | **Video games** | Your Steam library, pulled in from the Steam shelf, or typed in | 0.25 to 5 stars, in progress or done | Day finished, set on Done, cleared on leaving Done | Steam's playtime on each card; typed games owned or wishlist |
 
 ### Full playthroughs
@@ -80,6 +81,16 @@ A new kind uses the words themselves, as board games do.
 - A game you don't own, in Backlog or Up next, is on your **wishlist**. The shelf can show all, owned or wishlist, and
   the two are marked apart in Backlog.
 - Adding a game that was skipped puts it back in Backlog.
+
+### Movies and TV
+
+- One board holds both, with a Movies / TV filter beside the All / Owned / Wishlist one. Each row has a small kind tag.
+- A movie's **✓ Watched** moves it to Done with today's day and asks for a rating. Leaving Done clears the day.
+- A show keeps your place: its **✓ Watched** marks the next aired episode, and its page lists every season with
+  **Watched up to here**. Marking an episode moves a show in Backlog, Up next or Skipped to In progress. Watching the
+  last episode of a show TVmaze calls ended moves it to Done and asks for a rating. Moving a show by hand leaves its
+  place alone, and clearing the place doesn't move it.
+- Adding a movie or show that's already there says so; one that was skipped comes back to Backlog.
 
 ### Video games
 
@@ -117,8 +128,6 @@ whatever the item had before, so the module ends up where it started.
 
 > **Under review, not on `main` yet:**
 >
-> - **Movies and TV** (`feat/movies-tv`), from Wikidata for movies and TVmaze for shows, after TMDB's terms ruled it
->   out. This branch needs a rebase on `main` before it can merge.
 > - **A real Library and a goal for every kind** (`feat/library-goals`).
 
 Next: [Where things come from](06-sources-and-imports.md).

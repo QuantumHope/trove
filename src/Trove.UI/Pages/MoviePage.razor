@@ -1,0 +1,396 @@
+@page "/library/movies/{Id}"
+@inject IMoviesTvBoard Board
+@inject TimeProvider Time
+@inject NavigationManager Navigation
+@using System.Text.Json
+@using Trove.Core.MoviesTv
+
+<PageTitle>@(movie?.Title ?? "Movie") · Trove</PageTitle>
+
+<a class="trove-back" href="library/movies-tv">← Movies and TV</a>
+
+@if (movie is null)
+{
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>@loadError</span>
+            @if (!missing)
+            {
+                <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+@if (removed)
+{
+    <section class="trove-viewer-panel trove-screen-removed" aria-live="polite">
+        <h1>@movie.Title is off the board</h1>
+        <p>Its rating and the day you watched it went with it. Put it back to keep them.</p>
+        <div class="trove-viewer-panel-actions">
+            <button type="button" class="trove-button is-primary trove-put-back" disabled="@restoring" @onclick="PutBackAsync">@(restoring ? "Putting it back…" : "Put it back")</button>
+            <a class="trove-button" href="library/movies-tv">Back to Movies and TV</a>
+        </div>
+    </section>
+    @if (message is not null)
+    {
+        <div class="trove-banner is-error" role="alert"><span>@message</span></div>
+    }
+    <UndoToast Notice="notice" OnClosed="() => notice = null" />
+    return;
+}
+
+<article class="trove-screen-detail trove-movie-detail" data-movie="@movie.Id">
+    <Poster Url="@movie.ImageUrl" Title="@movie.Title" Class="is-large" />
+    <div class="trove-screen-heading">
+        <p class="trove-screen-facts">
+            <span class="trove-kind-tag is-movie">Movie</span>
+            @if (ScreenFormat.Facts(movie) is { Length: > 0 } facts)
+            {
+                <span>@facts</span>
+            }
+        </p>
+        <h1>@movie.Title</h1>
+        @if (ScreenFormat.DirectedBy(movie) is { } directed)
+        {
+            <p class="trove-screen-credit">@directed</p>
+        }
+        <p class="trove-game-state">
+            <span class="trove-tag">@movie.State.Label()</span>
+            @if (movie.Owned)
+            {
+                <span class="trove-game-owned">Owned</span>
+            }
+            else if (movie.OnWishlist())
+            {
+                <span class="trove-game-wishlist">Wishlist</span>
+            }
+            @if (movie.WatchedOn is { } watched)
+            {
+                <span class="trove-screen-watched">Watched @ScreenFormat.Day(watched)</span>
+            }
+        </p>
+    </div>
+    <div class="trove-screen-detail-body">
+        <StarRatingInput Value="movie.Rating" ValueChanged="RateAsync" Label="Your rating" />
+        <div class="trove-game-detail-actions">
+            @if (movie.CanMarkWatched())
+            {
+                <button type="button" class="trove-button is-primary trove-movie-watched" @onclick="AskWatched">✓ Watched</button>
+            }
+            <label class="trove-state-pick">
+                <span class="trove-visually-hidden">Move to</span>
+                <select @key="selectKey" class="trove-select trove-state-select" value="@movie.State" @onchange="PickStateAsync" aria-label="Where it is on the board">
+                    @foreach (var state in ScreenStates.All)
+                    {
+                        <option value="@state" selected="@(state == movie.State)">@state.Label()</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="trove-button trove-screen-edit" aria-expanded="@(editing is not null ? "true" : "false")" @onclick="ToggleEdit">Edit details</button>
+            <button type="button" class="trove-button is-quiet trove-danger-button trove-screen-remove" @onclick="RemoveAsync">Remove</button>
+        </div>
+        @if (movie.WikidataUrl is not null || movie.ImdbId is not null)
+        {
+            <p class="trove-screen-links">
+                @if (movie.WikidataUrl is { } wikidata)
+                {
+                    <a class="trove-match-source" href="@wikidata" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
+                }
+                @if (movie.ImdbId is { } imdb)
+                {
+                    <a class="trove-match-source" href="@($"https://www.imdb.com/title/{Uri.EscapeDataString(imdb)}/")" target="_blank" rel="noopener noreferrer">IMDb ↗</a>
+                }
+            </p>
+        }
+    </div>
+</article>
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (editing is not null)
+{
+    <form class="trove-add-panel trove-game-form trove-screen-form" @onsubmit="SaveDetailsAsync" @onsubmit:preventDefault aria-labelledby="edit-movie-heading">
+        <div class="trove-add-head">
+            <h2 id="edit-movie-heading" class="trove-add-heading">Edit details</h2>
+        </div>
+        <MovieDetailsFields Form="editing" IdPrefix="edit-movie" />
+        <label class="trove-add-cora">
+            <input type="checkbox" @bind="editing.Owned" />
+            <span>I own a copy</span>
+        </label>
+        @if (editError is not null)
+        {
+            <p class="trove-field-error" role="alert">@editError</p>
+        }
+        <div class="trove-form-actions">
+            <button type="button" class="trove-button is-quiet" @onclick="() => editing = null">Cancel</button>
+            <button type="submit" class="trove-button is-primary trove-edit-save" disabled="@savingDetails">@(savingDetails ? "Saving…" : "Save")</button>
+        </div>
+    </form>
+}
+
+@if (askingRating)
+{
+    <RatingDialog Subject="@movie.Title" Heading="Watched it? Rate it" Initial="movie.Rating" OnDone="WatchedAsync" OnCancel="CancelRating" />
+}
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    private Movie? movie;
+    private string? loadError;
+    private bool missing;
+    private string? message;
+    private Notice? notice;
+    private MovieDetailsForm? editing;
+    private string? editError;
+    private bool savingDetails;
+    private bool askingRating;
+    private bool removed;
+    private bool restoring;
+    private int selectKey;
+
+    [Parameter] public string Id { get; set; } = "";
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    // The page can be reused for another movie: what was open for the last one (its form, the rating dialog, its
+    // Undo) goes, unless the new id is the one a put-back just moved to, whose notice carries over.
+    private string? shownId;
+    private string? arrivingAt;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Id != shownId)
+        {
+            var carried = Id == arrivingAt;
+            shownId = Id;
+            arrivingAt = null;
+            editing = null;
+            editError = null;
+            askingRating = false;
+            if (!carried)
+            {
+                movie = null;
+                notice = null;
+                message = null;
+            }
+        }
+
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        missing = false;
+        removed = false;
+        try
+        {
+            movie = await Board.GetMovieAsync(Id);
+        }
+        catch (KeyNotFoundException)
+        {
+            missing = true;
+            movie = null;
+            loadError = "That movie isn't on the board any more.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            loadError = $"The movie didn't load. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private void AskWatched() => askingRating = true;
+
+    // The status list may show Done while the dialog asks; going back puts it as it was.
+    private void CancelRating()
+    {
+        askingRating = false;
+        selectKey++;
+    }
+
+    private async Task WatchedAsync(decimal? stars)
+    {
+        askingRating = false;
+        await MoveAsync(ScreenState.Done, stars, rate: true);
+        selectKey++; // the status list shows where the movie is, whether the move saved or not
+    }
+
+    private async Task PickStateAsync(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<ScreenState>(e.Value?.ToString(), out var state) || state == movie!.State)
+        {
+            return;
+        }
+
+        if (state == ScreenState.Done)
+        {
+            askingRating = true;
+            return;
+        }
+
+        await MoveAsync(state);
+        selectKey++;
+    }
+
+    private async Task MoveAsync(ScreenState state, decimal? newRating = null, bool rate = false)
+    {
+        var before = movie!;
+        if (!await SaveAsync(async () => movie = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(state, Today))))
+        {
+            return;
+        }
+
+        var text = state == ScreenState.Done ? "Marked watched" : $"Moved to {state.Label()}";
+        notice = new Notice(text, Undo: () => SaveAsync(async () =>
+        {
+            movie = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(before.State, Today, before.WatchedOn));
+            if (movie.Rating != before.Rating)
+            {
+                movie = await Board.RateMovieAsync(before.Id, new(before.Rating));
+            }
+        }));
+
+        // The rating is a second step: if it fails, the move still stands, with its Undo.
+        if (rate && newRating != movie!.Rating)
+        {
+            await SaveAsync(async () => movie = await Board.RateMovieAsync(before.Id, new(newRating)),
+                partly: $"{text}, but the rating didn't save.");
+        }
+    }
+
+    private async Task RateAsync(decimal? stars)
+    {
+        var before = movie!;
+        if (await SaveAsync(async () => movie = await Board.RateMovieAsync(before.Id, new(stars))))
+        {
+            notice = new Notice(stars is { } s ? $"Rated {VideoFormat.Stars(s)} of 5" : "Cleared the rating",
+                Undo: () => SaveAsync(async () => movie = await Board.RateMovieAsync(before.Id, new(before.Rating))));
+        }
+    }
+
+    private void ToggleEdit()
+    {
+        editing = editing is null ? MovieDetailsForm.From(movie!) : null;
+        editError = null;
+    }
+
+    private async Task SaveDetailsAsync()
+    {
+        savingDetails = true;
+        editError = null;
+        var before = movie!;
+        try
+        {
+            movie = await Board.UpdateMovieAsync(before.Id, editing!.ToUpdate());
+            editing = null;
+            notice = new Notice("Saved the details",
+                Undo: () => SaveAsync(async () => movie = await Board.UpdateMovieAsync(before.Id, MovieDetailsForm.From(before).ToUpdate())));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or KeyNotFoundException)
+        {
+            editError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            editError = UnreadableAnswer;
+        }
+        finally
+        {
+            savingDetails = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        var gone = movie!;
+        if (await SaveAsync(() => Board.RemoveMovieAsync(gone.Id)))
+        {
+            removed = true;
+            editing = null;
+            notice = new Notice($"Removed {gone.Title}", Undo: PutBackAsync);
+        }
+    }
+
+    // The movie comes back with a new id, so the page moves to its new address.
+    private async Task PutBackAsync()
+    {
+        var gone = movie!;
+        restoring = true;
+        try
+        {
+            Movie? back = null;
+            var whole = await SaveAsync(async () => back = await MoviesTvRestore.PutBackAsync(Board, gone, Today, m => back = m));
+            if (back is not null)
+            {
+                // Even when a later step failed, the movie is on the board again: show it, and say what didn't come back.
+                movie = back;
+                removed = false;
+                if (whole)
+                {
+                    notice = new Notice($"{back.Title} is back on the board");
+                }
+                else
+                {
+                    message = $"{back.Title} is back on the board, but not all of it saved. Check its column, day watched and rating.";
+                }
+
+                if (back.Id != Id)
+                {
+                    arrivingAt = back.Id;
+                    Navigation.NavigateTo("library/movies/" + Uri.EscapeDataString(back.Id), replace: true);
+                }
+            }
+        }
+        finally
+        {
+            restoring = false;
+        }
+    }
+
+    /// <param name="partly">For a second step after one that saved: what to say first, and the notice (with its Undo
+    /// for the step that saved) stays.</param>
+    private async Task<bool> SaveAsync(Func<Task> change, string? partly = null)
+    {
+        message = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            notice = partly is null ? null : notice;
+            message = $"{partly ?? "That change didn't save."} {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            notice = partly is null ? null : notice;
+            message = partly is null ? UnreadableAnswer : $"{partly} {UnreadableAnswer}";
+        }
+
+        return false;
+    }
+}

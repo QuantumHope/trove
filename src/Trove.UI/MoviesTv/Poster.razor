@@ -1,0 +1,49 @@
+@* A movie's or a show's poster, 2:3 like a book cover, or the title's first letters on a plain card when there's none
+   or it won't load, so every row keeps its shape. Decorative: the title is always beside it. *@
+
+<span class="trove-cover trove-poster @Class @(src is null ? "is-blank" : "")" aria-hidden="true">
+    @if (src is not null)
+    {
+        <img src="@src" alt="" loading="lazy" referrerpolicy="no-referrer" @onerror="() => failed = true" />
+    }
+    else
+    {
+        <span class="trove-cover-initials">@Initials</span>
+    }
+</span>
+
+@code {
+    private bool failed;
+    private string? shown;
+
+    [Parameter] public string? Url { get; set; }
+
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>is-small for the add panel and Home, is-large for a page of its own.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    private string? src => failed || string.IsNullOrWhiteSpace(Url) ? null : Url;
+
+    protected override void OnParametersSet()
+    {
+        if (shown != Url)
+        {
+            shown = Url;
+            failed = false;
+        }
+    }
+
+    private string Initials
+    {
+        get
+        {
+            var words = Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w is not ("The" or "A" or "An") && char.IsLetterOrDigit(w[0]))
+                .Take(2)
+                .Select(w => char.ToUpperInvariant(w[0]));
+            var initials = string.Concat(words);
+            return initials.Length > 0 ? initials : "?";
+        }
+    }
+}

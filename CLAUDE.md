@@ -37,7 +37,11 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   can reuse it later. Put new screens and components here. `HttpPlaythroughLibrary` calls `api/playthroughs`, which is
   CORA's `/trove/api/playthroughs`; `HttpBookLibrary` calls `api/books` and `api/goals/books/{year}` the same way, `HttpGameLibrary` calls `api/games` and
   `api/steam`, and `HttpResumeStore` calls `api/resume/{kind}/{itemId}` (kind is the enum name: `Playthrough`,
-  `Article`, `Book`). Links into CORA (such as `CoraLinks.Modules`) are root-relative, since CORA and
+  `Article`, `Book`). `MoviesTv/HttpMoviesTvBoard` calls
+  `api/movies-tv`, `api/movies/...` and `api/shows/...` (404 becomes `KeyNotFoundException`, 400 an `ArgumentException`
+  for adds, edits and lookups and an `InvalidOperationException` otherwise). `MoviesTv/` also holds the rows, the add
+  panel and `MoviesTvRestore` (Undo after Remove, and putting back a show's place); the pages are `Pages/MoviesAndTv`,
+  `MoviePage` and `ShowPage` (named so to stay clear of the `ShowDetail` record and the `MoviesTv` namespace). Links into CORA (such as `CoraLinks.Modules`) are root-relative, since CORA and
   Trove share an address.
 - `src/Trove.Desktop` is the desktop window (Avalonia 12 and `Avalonia.Controls.WebView`, the HopeLab Bench's
   stack). It opens `{CORA}/trove/` in the system's web view and has only two screens of its own, connect and offline;
@@ -73,6 +77,10 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   reads as `at` 0), reports the position to `Watch.razor` every 15 s while playing and on pause or page hide, and
   `Watch.razor` saves it to CORA. CORA's module deletes a spot when its item moves into Done or is removed; the pages
   drop it from view the same way and put it back on Undo with its own `At` and device.
+  `MoviesTv/` holds the movie and show wire types, `ScreenStates` (columns, forward steps, wishlist) and `ShowProgress`
+  (episode codes, the next aired episode, the "Next: S2 E4" line, seasons). Its `RateRequest` has the same name as
+  `Playthroughs.RateRequest`, which `_Imports.razor` brings in everywhere, so `Trove.Core.MoviesTv` is imported per file
+  and Razor uses a target-typed `new(...)` for it. CORA's module owns what a progress change does to a show's column.
   CORA's module keeps a copy of the wire types and rules; keep the two in step.
 - `tests/Trove.Tests` covers the theme catalog against Shared's CSS, the layout and the board with bUnit, and the
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens
@@ -99,9 +107,10 @@ These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab 
   module so you administer it from CORA and CORA can search its data but all front ends are in the client app").
 - Blazor PWA now, MAUI Blazor Hybrid later.
 - Trove is the source of truth; services are imports (Goodreads CSV, Audible CSV, Kindle page, ePub folder, Steam,
-  YouTube creators plus rules, CORA's reading list). Metadata from Open Library, TMDB, IGDB, the YouTube Data API and, for board
+  YouTube creators plus rules, CORA's reading list). Metadata from Open Library, IGDB, the YouTube Data API and, for board
   games, Wikidata (Dec 3: the user turned BoardGameGeek down, "I'd love a different data source than bgg"; typing a game
-  in is the fallback).
+  in is the fallback). Movies come from Wikidata and TV shows from TVmaze (Dec 4); TMDB is ruled out, since its API
+  terms forbid use with an AI-based application. Don't use TMDB anywhere.
 - Sign-in is CORA's; the module sees CORA's forwarded subject, so each account has its own board.
 - Status (Backlog, Up next, In progress, Done, Skipped; the wire names stay New, WatchNext/ReadNext, Reading and Ignored;
   board games and video games use the words themselves) is separate from ownership (copies). A book counts once in any

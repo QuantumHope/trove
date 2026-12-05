@@ -1,0 +1,398 @@
+@* Adding a movie or a show: pick which, search (Wikidata for movies, TVmaze for shows) and pick a match, or type it
+   in. The source not answering, or not knowing the title, opens the typed form with the title already in it. Owned or
+   wishlist goes with either way; both land in the Backlog. *@
+@inject IMoviesTvBoard Board
+@using System.Text.Json
+@using Trove.Core.MoviesTv
+
+<section id="add-screen" class="trove-add-panel trove-add-screen" aria-labelledby="add-screen-heading">
+    <div class="trove-add-head">
+        <h2 id="add-screen-heading" class="trove-add-heading">@Heading</h2>
+        <button type="button" class="trove-icon-button trove-add-close" aria-label="Close" title="Close" @onclick="OnClose"><span aria-hidden="true">✕</span></button>
+    </div>
+
+    <div class="trove-segmented trove-kind-choice" role="radiogroup" aria-label="What to add">
+        <label class="trove-segment @(isShow ? "" : "is-on")">
+            <input type="radio" name="add-screen-kind" value="movie" checked="@(!isShow)" @onchange="() => SetKind(false)" />
+            <span>Movie</span>
+        </label>
+        <label class="trove-segment @(isShow ? "is-on" : "")">
+            <input type="radio" name="add-screen-kind" value="show" checked="@isShow" @onchange="() => SetKind(true)" />
+            <span>TV show</span>
+        </label>
+    </div>
+
+    @if (!typing)
+    {
+        <form class="trove-add-fields" @onsubmit="SearchAsync" @onsubmit:preventDefault role="search">
+            <label class="trove-field is-search">
+                <span class="trove-field-label">Title</span>
+                <input id="screen-search" type="search" autocomplete="off" placeholder="@(isShow ? "Search TVmaze, such as Severance" : "Search Wikidata, such as Arrival")"
+                       @bind="query" @bind:event="oninput" maxlength="100" @ref="searchInput" />
+            </label>
+            <button type="submit" class="trove-button is-primary trove-screen-search" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
+        </form>
+        <OwnChoice @bind-Owned="owned" Name="add-screen-own" />
+
+        @if (error is not null)
+        {
+            <p class="trove-field-error" role="alert">@error</p>
+        }
+
+        @if (movieLookup is { } movies)
+        {
+            @if (movies.Matches.Count == 0)
+            {
+                <p class="trove-add-note" role="status">Wikidata has no movie called “@searchedFor”.</p>
+            }
+            else
+            {
+                <ul class="trove-match-list" aria-label="Movies on Wikidata">
+                    @foreach (var match in movies.Matches)
+                    {
+                        <li class="trove-match is-screen" data-match="@match.WikidataId">
+                            <Poster Url="@match.ImageUrl" Title="@match.Title" Class="is-small" />
+                            <div class="trove-match-body">
+                                <p class="trove-match-name">@match.Title</p>
+                                @if (ScreenFormat.Facts(match) is { Length: > 0 } facts)
+                                {
+                                    <p class="trove-game-facts">@facts</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(match.Description))
+                                {
+                                    <p class="trove-match-description">@match.Description</p>
+                                }
+                            </div>
+                            <div class="trove-match-actions">
+                                <button type="button" class="trove-button is-small trove-match-add" disabled="@(adding is not null)" aria-label="@($"Add {match.Title}")"
+                                        @onclick="() => PickMovieAsync(match)">@(adding == match.WikidataId ? "Adding…" : "Add")</button>
+                                <a class="trove-match-source" href="@match.WikidataUrl" target="_blank" rel="noopener noreferrer" aria-label="@($"{match.Title} on Wikidata")">Wikidata ↗</a>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+
+        @if (showLookup is { } shows)
+        {
+            @if (shows.Matches.Count == 0)
+            {
+                <p class="trove-add-note" role="status">TVmaze has no show called “@searchedFor”.</p>
+            }
+            else
+            {
+                <ul class="trove-match-list" aria-label="Shows on TVmaze">
+                    @foreach (var match in shows.Matches)
+                    {
+                        var key = match.TvmazeId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        <li class="trove-match is-screen" data-match="@key">
+                            <Poster Url="@match.ImageUrl" Title="@match.Title" Class="is-small" />
+                            <div class="trove-match-body">
+                                <p class="trove-match-name">@match.Title</p>
+                                @if (ScreenFormat.Facts(match) is { Length: > 0 } facts)
+                                {
+                                    <p class="trove-game-facts">@facts</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(match.Summary))
+                                {
+                                    <p class="trove-match-description is-summary">@match.Summary</p>
+                                }
+                            </div>
+                            <div class="trove-match-actions">
+                                <button type="button" class="trove-button is-small trove-match-add" disabled="@(adding is not null)" aria-label="@($"Add {match.Title}")"
+                                        @onclick="() => PickShowAsync(match)">@(adding == key ? "Adding…" : "Add")</button>
+                                <a class="trove-match-source" href="@match.TvmazeUrl" target="_blank" rel="noopener noreferrer" aria-label="@($"{match.Title} on TVmaze")">TVmaze ↗</a>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+
+        <p class="trove-add-note">
+            @(movieLookup is null && showLookup is null ? (isShow ? "Not on TVmaze?" : "Not on Wikidata?") : "Not the one?")
+            <button type="button" class="trove-link-button trove-type-in" @onclick="TypeIn">Type it in instead</button>
+        </p>
+    }
+    else
+    {
+        <form class="trove-game-form trove-screen-form" @onsubmit="AddTypedAsync" @onsubmit:preventDefault>
+            @if (lookupError is not null)
+            {
+                <p class="trove-add-note trove-lookup-error" role="status">@lookupError</p>
+            }
+            @if (isShow)
+            {
+                <ShowDetailsFields Form="showForm" IdPrefix="add-show" @ref="showFields" />
+                <p class="trove-add-note">A show typed in has no episode list, so its progress isn't tracked. Shows found on TVmaze have one.</p>
+                <OwnChoice @bind-Owned="showForm.Owned" Name="add-screen-own-typed" />
+            }
+            else
+            {
+                <MovieDetailsFields Form="movieForm" IdPrefix="add-movie" @ref="movieFields" />
+                <OwnChoice @bind-Owned="movieForm.Owned" Name="add-screen-own-typed" />
+            }
+            @if (error is not null)
+            {
+                <p class="trove-field-error" role="alert">@error</p>
+            }
+            <div class="trove-form-actions">
+                <button type="button" class="trove-button is-quiet trove-back-to-search" @onclick="BackToSearch">@(isShow ? "Search TVmaze instead" : "Search Wikidata instead")</button>
+                <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@(adding is not null)">@(adding is not null ? "Adding…" : "Add to Backlog")</button>
+            </div>
+        </form>
+    }
+
+    <p class="trove-credit">
+        @if (isShow)
+        {
+            <span>Shows and their episodes come from <a href="https://www.tvmaze.com/" target="_blank" rel="noopener noreferrer">TVmaze</a>, shared under CC BY-SA.</span>
+        }
+        else
+        {
+            <span>Movies come from <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer">Wikidata</a>, free to use.</span>
+        }
+    </p>
+</section>
+
+@code {
+    private bool isShow;
+    private string query = "";
+    private string searchedFor = "";
+    private bool owned;
+    private bool searching;
+    // Bumped by each search, a switch of kind and Type it in, so an answer that comes back after either is dropped:
+    // it's for a search the person has moved on from.
+    private int lookupRun;
+    private bool typing;
+    private bool focusSearch = true;
+    private bool focusTitle;
+    private string? adding;
+    private string? error;
+    private string? lookupError;
+    private MovieLookup? movieLookup;
+    private ShowLookup? showLookup;
+    private MovieDetailsForm movieForm = new();
+    private ShowDetailsForm showForm = new();
+    private ElementReference searchInput;
+    private MovieDetailsFields? movieFields;
+    private ShowDetailsFields? showFields;
+
+    /// <summary>Whether the panel opens on TV show, as when the board is showing only TV.</summary>
+    [Parameter] public bool StartWithShow { get; set; }
+
+    /// <summary>Adds the movie; null when it was added, or why it wasn't, for the form to show.</summary>
+    [Parameter, EditorRequired] public Func<AddMovieRequest, Task<string?>> AddMovie { get; set; } = default!;
+
+    /// <summary>Adds the show; null when it was added, or why it wasn't.</summary>
+    [Parameter, EditorRequired] public Func<AddShowRequest, Task<string?>> AddShow { get; set; } = default!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string Heading => (typing, isShow) switch
+    {
+        (true, true) => "Type in a show",
+        (true, false) => "Type in a movie",
+        _ => "Add a movie or TV show",
+    };
+
+    protected override void OnInitialized() => isShow = StartWithShow;
+
+    private void SetKind(bool show)
+    {
+        if (show == isShow)
+        {
+            return;
+        }
+
+        // The other kind searches somewhere else, so what was found goes; what was typed in the search box stays.
+        var kept = typing ? (isShow ? showForm.Title : movieForm.Title) : query;
+        var keptOwned = typing ? (isShow ? showForm.Owned : movieForm.Owned) : owned;
+        isShow = show;
+        lookupRun++;
+        searching = false;
+        movieLookup = null;
+        showLookup = null;
+        error = null;
+        lookupError = null;
+        movieForm = new MovieDetailsForm { Title = kept, Owned = keptOwned };
+        showForm = new ShowDetailsForm { Title = kept, Owned = keptOwned };
+        owned = keptOwned;
+        query = kept;
+        focusSearch = !typing;
+        focusTitle = typing;
+    }
+
+    private async Task SearchAsync()
+    {
+        var text = query.Trim();
+        error = null;
+        if (text.Length < 2)
+        {
+            error = "Type at least 2 letters of the title.";
+            return;
+        }
+
+        // A search for another title starts the typed form afresh, so typing it in after the search shows this title,
+        // not one left from before.
+        if (!string.Equals(text, TypedTitle.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            movieForm = new MovieDetailsForm { Owned = owned };
+            showForm = new ShowDetailsForm { Owned = owned };
+        }
+
+        searching = true;
+        var run = ++lookupRun;
+        var forShow = isShow;
+        var source = forShow ? "TVmaze" : "Wikidata";
+        try
+        {
+            string? why;
+            if (forShow)
+            {
+                var found = await Board.LookUpShowsAsync(text);
+                if (run != lookupRun)
+                {
+                    return;
+                }
+
+                (showLookup, why) = (found.Error is null ? found : null, found.Error);
+            }
+            else
+            {
+                var found = await Board.LookUpMoviesAsync(text);
+                if (run != lookupRun)
+                {
+                    return;
+                }
+
+                (movieLookup, why) = (found.Error is null ? found : null, found.Error);
+            }
+
+            searchedFor = text;
+            if (why is not null)
+            {
+                // The source couldn't be asked: go straight to typing it in, with the title kept.
+                TypeIn();
+                lookupError = why;
+            }
+        }
+        catch (ArgumentException ex) when (run == lookupRun)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex) when (run == lookupRun && ex is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            movieLookup = null;
+            showLookup = null;
+            TypeIn();
+            lookupError = $"The search on {source} didn't run. {ex.Message} Type it in instead.";
+        }
+        catch (Exception ex) when (run != lookupRun && ex is ArgumentException or HttpRequestException or InvalidOperationException or JsonException)
+        {
+            // An answer to a search already left behind; the screen has moved on.
+        }
+        finally
+        {
+            if (run == lookupRun)
+            {
+                searching = false;
+            }
+        }
+    }
+
+    private string TypedTitle => isShow ? showForm.Title : movieForm.Title;
+
+    private async Task PickMovieAsync(MovieMatch match)
+    {
+        adding = match.WikidataId;
+        error = null;
+        try
+        {
+            error = await AddMovie(new AddMovieRequest(
+                match.Title, match.Year, match.Directors, match.RuntimeMinutes, match.ImageUrl, owned, match.WikidataId, match.ImdbId));
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private async Task PickShowAsync(ShowMatch match)
+    {
+        adding = match.TvmazeId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        error = null;
+        try
+        {
+            error = await AddShow(new AddShowRequest(match.Title, match.Year, match.Network, match.ImageUrl, owned, match.TvmazeId));
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private async Task AddTypedAsync()
+    {
+        adding = "typed";
+        error = null;
+        try
+        {
+            error = isShow ? await AddShow(showForm.ToAdd()) : await AddMovie(movieForm.ToAdd());
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private void TypeIn()
+    {
+        var title = string.IsNullOrWhiteSpace(TypedTitle) ? query.Trim() : TypedTitle;
+        movieForm = new MovieDetailsForm { Title = title, Owned = owned };
+        showForm = new ShowDetailsForm { Title = title, Owned = owned };
+        typing = true;
+        lookupRun++;
+        searching = false;
+        focusTitle = true;
+        error = null;
+        lookupError = null;
+    }
+
+    private void BackToSearch()
+    {
+        owned = isShow ? showForm.Owned : movieForm.Owned;
+        typing = false;
+        focusSearch = true;
+        error = null;
+        lookupError = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (focusSearch && !typing)
+            {
+                focusSearch = false;
+                await searchInput.FocusAsync();
+            }
+            else if (focusTitle && typing)
+            {
+                focusTitle = false;
+                if (isShow && showFields is not null)
+                {
+                    await showFields.TitleInput.FocusAsync();
+                }
+                else if (!isShow && movieFields is not null)
+                {
+                    await movieFields.TitleInput.FocusAsync();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException)
+        {
+        }
+    }
+}

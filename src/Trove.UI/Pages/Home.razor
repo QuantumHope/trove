@@ -3,14 +3,16 @@
 @inject IPlaythroughLibrary Playthroughs
 @inject IArticleLibrary Articles
 @inject IBookLibrary BookLibrary
+@inject IMoviesTvBoard Screen
+@inject TimeProvider Time
 @inject IGameLibrary GameLibrary
 @inject IJSRuntime JS
 @inject ResumeSpots Spots
 @using System.Text.Json
+@using Trove.Core.MoviesTv
 
 @* Home is a shelf per kind of thing, each holding what's in progress and then what's up next, so tonight's pick is one
-   tap away. Each shelf loads on its own: one that can't reach CORA says so without hiding the other. Kinds that
-   aren't set up yet share one line pointing at Sources. *@
+   tap away. Each shelf loads on its own: one that can't reach CORA says so without hiding the others. *@
 
 <PageTitle>Trove</PageTitle>
 
@@ -172,9 +174,41 @@
     }
 </section>
 
-<section class="trove-shelf is-later" aria-labelledby="shelf-later">
-    <h2 id="shelf-later" class="trove-shelf-later-title">Movies and TV</h2>
-    <p>These shelves fill in as each source is set up. <a href="sources">See sources</a></p>
+<section class="trove-shelf" aria-labelledby="shelf-screen">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-screen">Movies and TV @if (screen is { Count: > 0 }) {<span class="trove-count-pill">@screen.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/movies-tv">See all</a>
+    </div>
+    @if (screenError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your movies and TV didn't load. @screenError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadScreenAsync">Try again</button>
+        </div>
+    }
+    else if (screen is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (screen.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/movies-tv">Add a movie or show</a>.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var item in screen)
+            {
+                <li @key="item.Key">
+                    <a class="trove-shelf-item is-book is-show" href="@item.Href" data-screen="@item.Key">
+                        <Poster Url="@item.ImageUrl" Title="@item.Title" />
+                        <span class="trove-shelf-title">@item.Title</span>
+                        <span class="trove-shelf-meta">@item.Meta</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
 </section>
 
 @code {
@@ -182,6 +216,8 @@
     private List<Article>? articles;
     private List<Book>? books;
     private string? bookError;
+    private List<ScreenItem>? screen;
+    private string? screenError;
     private string? videoError;
     private string? articleError;
     private readonly Dictionary<string, int> resume = [];
@@ -197,7 +233,7 @@
     // Each shelf shows as soon as its own answer comes, and the spots fill in when theirs does, so one slow request
     // holds up nothing else.
     protected override Task OnInitializedAsync() =>
-        Task.WhenAll(Shown(LoadSpotsAsync()), Shown(LoadVideosAsync()), Shown(LoadArticlesAsync()), Shown(LoadBooksAsync()), Shown(LoadGamesAsync()));
+        Task.WhenAll(Shown(LoadSpotsAsync()), Shown(LoadVideosAsync()), Shown(LoadArticlesAsync()), Shown(LoadBooksAsync()), Shown(LoadGamesAsync()), Shown(LoadScreenAsync()));
 
     private async Task Shown(Task loading)
     {
@@ -310,6 +346,35 @@
             bookError = Unreadable;
         }
     }
+
+    // Shows show their next episode; movies say where they are. What's under way comes first, then what's up next.
+    private sealed record ScreenItem(string Key, string Href, string Title, string? ImageUrl, string Meta, ScreenState State);
+
+    private async Task LoadScreenAsync()
+    {
+        screenError = null;
+        try
+        {
+            var board = await Screen.GetBoardAsync();
+            var today = DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+            var items = board.Shows
+                .Select(s => new ScreenItem("s:" + s.Id, "library/shows/" + Uri.EscapeDataString(s.Id), s.Title, s.ImageUrl, ShowMeta(s, today), s.State))
+                .Concat(board.Movies.Select(m => new ScreenItem("m:" + m.Id, "library/movies/" + Uri.EscapeDataString(m.Id), m.Title, m.ImageUrl,
+                    m.State == ScreenState.InProgress ? "Movie · In progress" : "Movie · Up next", m.State)));
+            screen = Shelf(items, i => i.State, ScreenState.InProgress, ScreenState.UpNext);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            screenError = ex.Plain();
+        }
+        catch (JsonException)
+        {
+            screenError = Unreadable;
+        }
+    }
+
+    private static string ShowMeta(Show show, DateOnly today) =>
+        show.Line(today) is { Kind: not ShowStatusKind.NoEpisodes } line ? line.Lead : $"TV · {show.State.Label()}";
 
     private const string Unreadable = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
 

@@ -1,0 +1,29 @@
+@* The fields of a show typed in or edited. Only the title is needed. A show typed in has no episode list: progress
+   comes from TVmaze. *@
+
+<div class="trove-game-fields trove-screen-fields">
+    <label class="trove-field is-game-name">
+        <span class="trove-field-label">Title</span>
+        <input id="@($"{IdPrefix}-title")" type="text" autocomplete="off" @bind="Form.Title" @bind:event="oninput" maxlength="200" required @ref="TitleInput" />
+    </label>
+    <label class="trove-field is-number">
+        <span class="trove-field-label">First aired</span>
+        <input id="@($"{IdPrefix}-year")" type="number" inputmode="numeric" min="1870" max="2100" placeholder="Year" @bind="Form.Year" />
+    </label>
+    <label class="trove-field is-network">
+        <span class="trove-field-label">Network or service <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-network")" type="text" autocomplete="off" @bind="Form.Network" @bind:event="oninput" maxlength="100" />
+    </label>
+    <label class="trove-field is-picture">
+        <span class="trove-field-label">Poster link <span class="trove-field-optional">optional</span></span>
+        <input id="@($"{IdPrefix}-poster")" type="url" inputmode="url" autocomplete="off" placeholder="https://…" @bind="Form.ImageUrl" @bind:event="oninput" maxlength="2048" />
+    </label>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ShowDetailsForm Form { get; set; } = default!;
+
+    [Parameter] public string IdPrefix { get; set; } = "show";
+
+    public ElementReference TitleInput { get; private set; }
+}

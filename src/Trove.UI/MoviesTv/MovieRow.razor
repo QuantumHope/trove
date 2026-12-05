@@ -1,0 +1,119 @@
+@* One movie as a row: its poster, title (opens its page), a Movie tag with the year and length, and what's known of
+   where it stands (owned or wished for, the day it was watched, the rating). On the right, the same as every kind's
+   row: the next step as one button, Skip (✕) while it's still in Backlog or Up next, and the rest in the ⋯ menu. A movie
+   moves on by being watched, so in Up next and In progress the button is ✓ Watched (to Done, then the rating); in
+   Backlog it's Up next and in Skipped it's Restore. *@
+@using Trove.Core.MoviesTv
+
+<article class="trove-row-item has-thumb trove-screen trove-movie @(Movie.OnWishlist() ? "is-wishlist" : "")" data-movie="@Movie.Id">
+    <a class="trove-screen-thumb" href="@Page" tabindex="-1" aria-hidden="true"><Poster Url="@Movie.ImageUrl" Title="@Movie.Title" /></a>
+    <div class="trove-row-body">
+        <a class="trove-screen-title" href="@Page">@Movie.Title</a>
+        <p class="trove-screen-facts">
+            <span class="trove-kind-tag is-movie">Movie</span>
+            @if (ScreenFormat.Facts(Movie) is { Length: > 0 } facts)
+            {
+                <span>@facts</span>
+            }
+        </p>
+        @if (Movie.Owned || Movie.OnWishlist() || Movie.WatchedOn is not null)
+        {
+            <p class="trove-screen-status">
+                @if (Movie.WatchedOn is { } watched)
+                {
+                    <span class="trove-screen-watched">Watched @ScreenFormat.Day(watched)</span>
+                }
+                @if (Movie.Owned)
+                {
+                    <span class="trove-game-owned">Owned</span>
+                }
+                else if (Movie.OnWishlist())
+                {
+                    <span class="trove-game-wishlist">Wishlist</span>
+                }
+            </p>
+        }
+        @if (Movie.Rating is { } rating)
+        {
+            <StarRatingInput Value="rating" ReadOnly="true" Label="@($"Rated {VideoFormat.Stars(rating)} of 5")" />
+        }
+    </div>
+    <div class="trove-row-actions">
+        @if (WatchedIsTheStep)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-movie-watched" @onclick="() => OnWatched.InvokeAsync(Movie)"
+                    aria-label="@($"Mark {Movie.Title} watched")">✓ Watched</button>
+        }
+        else if (Movie.State is ScreenState.Backlog or ScreenState.Skipped && Movie.State.MovieForward() is { } step)
+        {
+            <button type="button" class="trove-button is-small trove-row-forward trove-screen-forward" @onclick="() => OnMove.InvokeAsync((Movie, step.To))"
+                    aria-label="@($"{ButtonLabel(step.Label)}: {Movie.Title}")">@ButtonLabel(step.Label)</button>
+        }
+        <span class="trove-row-icons">
+            @if (ShowsSkip)
+            {
+                <button type="button" class="trove-icon-button trove-row-skip trove-screen-skip-button" title="Skip" aria-label="@($"Skip {Movie.Title}")"
+                        @onclick="() => OnMove.InvokeAsync((Movie, ScreenState.Skipped))"><span aria-hidden="true">✕</span></button>
+            }
+            <RowMenu Label="@($"More for {Movie.Title}")">
+                @if (Movie.State == ScreenState.Backlog)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-movie-watched-menu" @onclick="() => OnWatched.InvokeAsync(Movie)">✓ Watched</button>
+                }
+                @if (Movie.State == ScreenState.UpNext && Movie.State.MovieForward() is { } start)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-screen-forward" @onclick="() => OnMove.InvokeAsync((Movie, start.To))">@start.Label</button>
+                }
+                @foreach (var state in OtherMoves)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item" data-move="@state" @onclick="() => OnMove.InvokeAsync((Movie, state))">@($"Move to {state.Label()}")</button>
+                }
+                <hr class="trove-menu-divider" />
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-rate" @onclick="() => OnRate.InvokeAsync(Movie)">@(Movie.Rating is null ? "Rate…" : "Change rating…")</button>
+                <button type="button" role="menuitem" class="trove-menu-item trove-screen-own" @onclick="() => OnToggleOwned.InvokeAsync(Movie)">@(Movie.Owned ? "Mark not owned" : "Mark owned")</button>
+                <a role="menuitem" class="trove-menu-item" href="@Page">Details</a>
+                @if (Movie.WikidataUrl is { } wikidata)
+                {
+                    <a role="menuitem" class="trove-menu-item trove-external" href="@wikidata" target="_blank" rel="noopener noreferrer">Open on Wikidata ↗</a>
+                }
+                <hr class="trove-menu-divider" />
+                @if (Movie.State != ScreenState.Skipped && !ShowsSkip)
+                {
+                    <button type="button" role="menuitem" class="trove-menu-item trove-screen-skip" @onclick="() => OnMove.InvokeAsync((Movie, ScreenState.Skipped))">Skip</button>
+                }
+                <button type="button" role="menuitem" class="trove-menu-item is-danger trove-screen-remove" @onclick="() => OnRemove.InvokeAsync(Movie)">Remove</button>
+            </RowMenu>
+        </span>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Movie Movie { get; set; } = default!;
+
+    [Parameter] public EventCallback<(Movie Movie, ScreenState State)> OnMove { get; set; }
+
+    /// <summary>The row's main button: Watched, which moves to Done by way of the rating.</summary>
+    [Parameter] public EventCallback<Movie> OnWatched { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnRate { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnToggleOwned { get; set; }
+
+    [Parameter] public EventCallback<Movie> OnRemove { get; set; }
+
+    private string Page => "library/movies/" + Uri.EscapeDataString(Movie.Id);
+
+    // Up next and In progress move on by watching, so the row's one button is Watched there; Backlog's step is Up next.
+    private bool WatchedIsTheStep => Movie.State is ScreenState.UpNext or ScreenState.InProgress;
+
+    // Skip sits beside the menu while the movie is still waiting in Backlog or Up next, as on every kind's row.
+    private bool ShowsSkip => Movie.State is ScreenState.Backlog or ScreenState.UpNext;
+
+    // Done goes by way of Watched (the day and the rating) wherever Watched is offered, and the step shown as a button or
+    // first in the menu isn't offered twice.
+    private IEnumerable<ScreenState> OtherMoves => ScreenStates.Columns.Where(s =>
+        s != Movie.State && s != Movie.State.MovieForward()?.To && !(s == ScreenState.Done && Movie.CanMarkWatched()));
+
+    // The core's label reads as a menu item ("Move to Up next"); a button only needs the column's name.
+    private static string ButtonLabel(string label) => label.StartsWith("Move to ", StringComparison.Ordinal) ? label["Move to ".Length..] : label;
+}

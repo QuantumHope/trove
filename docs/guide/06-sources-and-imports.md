@@ -1,6 +1,6 @@
 ---
 title: Where things come from
-summary: The YouTube sync, CORA's feeds, the book imports and lookups, and the board game search, and what each may change.
+summary: The YouTube sync, CORA's feeds, the book imports and lookups, the board game search, the movie and show searches, and what each may change.
 ---
 
 # Where things come from
@@ -98,6 +98,18 @@ contact.
 reads of the public API, and an answer is kept for 10 minutes. Wikidata knows fewer games than a hobby site, so the panel always
 offers typing the game in, and a failed lookup shows a message rather than an error.
 
+## Movies and TV
+
+**Add** searches Wikidata for a movie or TVmaze for a show (CORA's ADR-151). Neither needs a key. TMDB is ruled out,
+because its terms forbid use with an AI-based application. Like board games, an answer is kept for 10 minutes, a failed
+lookup shows a message, and typing one in is always offered.
+
+- A show picked from TVmaze brings its episode list. A running show's page reads TVmaze again when the list is over three
+  days old, waiting at most 4 seconds before showing what it has, or at once with **Check for new episodes**. A refresh
+  keeps your place, or the nearest earlier episode if TVmaze dropped it.
+- A show typed in has no episode list, so it has no place to keep.
+- Show details are TVmaze's (CC BY-SA), and each show's page links back to it.
+
 ## Steam
 
 Steam's Web API needs a free key, pasted in CORA's **Admin → Modules → Trove** (CORA's ADR-149). Each account connects
@@ -107,11 +119,5 @@ key's page. `SteamSyncWorker` wakes at most hourly and reads each connected prof
 games, their playtime and when each was last played, and Steam's own header art shows on each card (the game's
 initials when it won't load). If Steam refuses the key, can't be reached, or keeps the profile's games private, the
 shelf says so in a sentence. Sources shows whether Steam is connected and links to the shelf.
-
-## Sources still to come
-
-> **Under review, not on `main` yet:**
->
-> - **Movies and TV** (`feat/movies-tv`), from Wikidata for movies and TVmaze for shows.
 
 Next: [Saving and loading state](07-saving-and-loading-state.md).

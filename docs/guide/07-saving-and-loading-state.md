@@ -41,6 +41,9 @@ flowchart LR
 | `book_goals` | subject, year | Your books goal for a year |
 | `board_games` | subject, id | Your board games, owned or wishlist |
 | `board_game_plays` | subject, id | Each play logged |
+| `movies` | subject, id | Your movies, owned or wishlist, with the day watched |
+| `shows` | subject, id | Your TV shows, with the last episode you watched |
+| `show_episodes` | subject, show id, season, number | Each show's episode list as TVmaze last gave it |
 | `steam_profiles` | subject | Your connected Steam profile |
 | `video_games` | subject, id | Your video games, from Steam or typed in |
 | `resume_points` | subject, kind, item id | Where you stopped in a video, an article or a book |
@@ -52,14 +55,15 @@ erDiagram
     youtube_videos ||--o{ video_states : "watched by"
     books ||--o{ book_reads : "finished on"
     board_games ||--o{ board_game_plays : "played on"
+    shows ||--o{ show_episodes : "episodes"
 ```
 
-The last three tables in the list arrived with CORA's `AddGamesAndResumePoints` migration.
+`steam_profiles`, `video_games` and `resume_points` arrived with CORA's `AddGamesAndResumePoints` migration.
 
 ### Migrations so far
 
 `InitialCatalogue`, `AddReadingList`, `AddFeedCursors`, `AddArticleChangeset`, `AddChannelList`, `AddBooks`,
-`AddBoardGames`, `AddGamesAndResumePoints`. They live in `backend/CORA.Trove/Storage/Migrations` in CORA's repo. A new
+`AddBoardGames`, `AddGamesAndResumePoints`, `AddMoviesTv`. They live in `backend/CORA.Trove/Storage/Migrations` in CORA's repo. A new
 one runs on the next deploy of the module.
 
 ## What the browser keeps
