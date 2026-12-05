@@ -1,6 +1,7 @@
 using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using Trove.Desktop.Services;
 using Trove.Desktop.ViewModels;
 using Trove.Desktop.Views;
@@ -53,7 +54,7 @@ public sealed class RenderTests
         using (var frame = window.CaptureRenderedFrame())
         {
             Assert.NotNull(frame);
-            frame.Save(path);
+            frame.Save(path, PngBitmapEncoderOptions.Default);
         }
 
         window.Close();
