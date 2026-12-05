@@ -1,0 +1,35 @@
+@* The connected Steam profile: avatar, name (to the profile on Steam), how many games and when they were last read. *@
+
+<div class="trove-steam-profile">
+    <span class="trove-steam-avatar" aria-hidden="true">
+        @if (!string.IsNullOrWhiteSpace(Status.AvatarUrl) && !avatarFailed)
+        {
+            <img src="@Status.AvatarUrl" alt="" referrerpolicy="no-referrer" @onerror="() => avatarFailed = true" />
+        }
+        else
+        {
+            <span>@VideoGameFormat.Initials(Name)</span>
+        }
+    </span>
+    <div class="trove-steam-who">
+        @if (Status.ProfileUrl is { Length: > 0 } profile)
+        {
+            <a class="trove-steam-name" href="@profile" target="_blank" rel="noopener noreferrer">@Name ↗</a>
+        }
+        else
+        {
+            <span class="trove-steam-name">@Name</span>
+        }
+        <span class="trove-steam-when">@VideoGameFormat.GameCount(Status.ShelfCount) · @VideoGameFormat.Synced(Status.LastSyncedAt, Now)</span>
+    </div>
+</div>
+
+@code {
+    private bool avatarFailed;
+
+    [Parameter, EditorRequired] public SteamStatus Status { get; set; } = default!;
+
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+    private string Name => string.IsNullOrWhiteSpace(Status.PersonaName) ? "Your Steam profile" : Status.PersonaName;
+}

@@ -1,0 +1,93 @@
+@* Typing a game in: its name, whether you own it, and a picture link if you like. It lands in the Backlog. Steam games
+   come from the Steam shelf instead. *@
+
+<section id="add-vgame" class="trove-add-panel trove-add-vgame" aria-labelledby="add-vgame-heading">
+    <div class="trove-add-head">
+        <h2 id="add-vgame-heading" class="trove-add-heading">Add a game</h2>
+        <button type="button" class="trove-icon-button trove-add-close" aria-label="Close" title="Close" @onclick="OnClose"><span aria-hidden="true">✕</span></button>
+    </div>
+    <form class="trove-game-form" @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <div class="trove-add-fields">
+            <label class="trove-field is-title">
+                <span class="trove-field-label">Name</span>
+                <input id="add-vgame-name" type="text" autocomplete="off" @bind="name" @bind:event="oninput" maxlength="200" required @ref="nameInput" />
+            </label>
+            <label class="trove-field is-url">
+                <span class="trove-field-label">Picture link <span class="trove-field-optional">optional</span></span>
+                <input id="add-vgame-image" type="url" autocomplete="off" inputmode="url" placeholder="https://" @bind="imageUrl" @bind:event="oninput" maxlength="2000" />
+            </label>
+        </div>
+        <OwnChoice @bind-Owned="owned" Name="add-vgame-own" />
+        @if (error is not null)
+        {
+            <p class="trove-field-error" role="alert">@error</p>
+        }
+        <div class="trove-form-actions">
+            @if (SteamHref is { } steam)
+            {
+                <a class="trove-button is-quiet trove-vgame-from-steam" href="@steam">From your Steam shelf instead</a>
+            }
+            <button type="submit" class="trove-button is-primary trove-add-submit" disabled="@adding">@(adding ? "Adding…" : "Add to Backlog")</button>
+        </div>
+    </form>
+</section>
+
+@code {
+    private string name = "";
+    private string imageUrl = "";
+    private bool owned;
+    private bool adding;
+    private bool focusName = true;
+    private string? error;
+    private ElementReference nameInput;
+
+    /// <summary>Adds the game; null when it was added, or why it wasn't, for the form to show.</summary>
+    [Parameter, EditorRequired] public Func<AddVideoGameRequest, Task<string?>> Add { get; set; } = default!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Where the Steam shelf is, offered as the other way in.</summary>
+    [Parameter] public string? SteamHref { get; set; }
+
+    private async Task AddAsync()
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            error = "Type the game's name.";
+            return;
+        }
+
+        var link = imageUrl.Trim();
+        if (link.Length > 0 && !(Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"))
+        {
+            error = "The picture link has to start with https://.";
+            return;
+        }
+
+        adding = true;
+        try
+        {
+            error = await Add(new AddVideoGameRequest(name.Trim(), owned, link.Length > 0 ? link : null));
+        }
+        finally
+        {
+            adding = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusName)
+        {
+            focusName = false;
+            try
+            {
+                await nameInput.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            {
+            }
+        }
+    }
+}

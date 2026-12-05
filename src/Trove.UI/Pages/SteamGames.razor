@@ -1,0 +1,313 @@
+@page "/library/games/steam"
+@inject IGameLibrary Library
+@inject TimeProvider Time
+@using System.Text.Json
+
+@* Every game on the connected Steam profile, on the board or not: search, sort by hours or by when played, and put a
+   game on the board with Add (Backlog) or the menu (Up next, In progress). Not connected yet, it's the place to connect. *@
+
+<PageTitle>Steam shelf · Trove</PageTitle>
+
+<a class="trove-back" href="library/games">← Games</a>
+
+@if (Shelf is null)
+{
+    <h1>Steam shelf</h1>
+    @if (loadError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>The Steam shelf didn't load. @loadError</span>
+            <button type="button" class="trove-button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    return;
+}
+
+<header class="trove-page-header">
+    <div class="trove-page-heading">
+        <h1>Steam shelf</h1>
+        <p class="trove-lead">@(Steam.Connected ? "Every game on your Steam profile. Add the ones you mean to play to the board." : "Connect your Steam profile to bring in the games you own and the hours you've played.")</p>
+    </div>
+    @if (Steam.Connected)
+    {
+        <div class="trove-toolbar">
+            <button type="button" class="trove-button trove-steam-sync" disabled="@syncing" @onclick="SyncAsync">@(syncing ? "Syncing…" : "Sync now")</button>
+        </div>
+    }
+</header>
+
+@if (message is not null)
+{
+    <div class="trove-banner is-error" role="alert">
+        <span>@message</span>
+        <span class="trove-banner-actions">
+            <button type="button" class="trove-button is-small is-quiet trove-banner-dismiss" @onclick="() => message = null" aria-label="Dismiss">Dismiss</button>
+        </span>
+    </div>
+}
+
+@if (!Steam.Connected)
+{
+    <section class="trove-card trove-steam-setup" aria-labelledby="steam-connect-heading">
+        <h2 id="steam-connect-heading">Connect Steam</h2>
+        <SteamConnect Status="Steam" OnConnected="ConnectedAsync" LabelledBy="steam-connect-heading" Focus="true" />
+    </section>
+    <UndoToast Notice="notice" OnClosed="() => notice = null" />
+    return;
+}
+
+<div class="trove-steam-bar">
+    <SteamProfile Status="Steam" Now="now" />
+    @if (Steam.LastError is { } steamError)
+    {
+        <div class="trove-banner is-warning trove-steam-error" role="status">
+            <span>The last sync didn't finish. @steamError</span>
+        </div>
+    }
+</div>
+
+<div class="trove-steam-tools">
+    <label class="trove-field is-search">
+        <span class="trove-visually-hidden">Search your Steam games</span>
+        <input id="steam-search" type="search" autocomplete="off" placeholder="Search your Steam games" @bind="query" @bind:event="oninput" maxlength="100" />
+    </label>
+    <div class="trove-segmented trove-steam-sort" role="group" aria-label="Sort">
+        @foreach (var choice in Enum.GetValues<Sort>())
+        {
+            <button type="button" class="trove-segment @(sort == choice ? "is-on" : "")" data-sort="@choice" aria-pressed="@(sort == choice ? "true" : "false")" @onclick="() => Order(choice)">@SortLabel(choice)</button>
+        }
+    </div>
+    <div class="trove-segmented trove-steam-filter" role="group" aria-label="Show">
+        <button type="button" class="trove-segment @(offBoardOnly ? "" : "is-on")" data-filter="All" aria-pressed="@(offBoardOnly ? "false" : "true")" @onclick="() => Filter(false)">
+            All <span class="trove-count">@Shelf.Games.Count.ToString("N0")</span>
+        </button>
+        <button type="button" class="trove-segment @(offBoardOnly ? "is-on" : "")" data-filter="OffBoard" aria-pressed="@(offBoardOnly ? "true" : "false")" @onclick="() => Filter(true)">
+            Not on the board <span class="trove-count">@Shelf.Games.Count(g => g.State is null).ToString("N0")</span>
+        </button>
+    </div>
+</div>
+
+@{
+    var matches = Matches().ToList();
+}
+
+@if (Shelf.Games.Count == 0)
+{
+    <p class="trove-empty trove-shelf-empty">Steam sent no games for this profile. If you own some, check that your profile's Game details are Public, then press Sync now.</p>
+}
+else if (matches.Count == 0)
+{
+    <p class="trove-empty trove-shelf-empty">
+        @(query.Trim().Length > 0 ? $"No games match “{query.Trim()}”." : "Every game here is on the board.")
+    </p>
+}
+else
+{
+    <ul class="trove-steam-list" role="list" aria-label="Steam games">
+        @foreach (var game in matches.Take(shown))
+        {
+            <li class="trove-steam-row @(game.State is null ? "" : "is-on-board")" @key="game.Id" data-steam="@game.Id">
+                <GameArt Url="@game.ImageUrl" Name="@game.Name" Class="is-small" />
+                <div class="trove-steam-row-body">
+                    <p class="trove-vgame-name" title="@game.Name">@game.Name</p>
+                    <p class="trove-vgame-facts">@VideoGameFormat.Facts(game, now)</p>
+                    @if (!game.OnSteam)
+                    {
+                        <p class="trove-vgame-tags"><span class="trove-tag trove-vgame-gone">Not on Steam now</span></p>
+                    }
+                </div>
+                <div class="trove-steam-row-actions">
+                    @if (game.State is { } state)
+                    {
+                        <a class="trove-steam-on-board" href="library/games">On board: @state.Label()</a>
+                    }
+                    else
+                    {
+                        <button type="button" class="trove-button is-small trove-steam-add" disabled="@(adding == game.Id)" aria-label="@($"Add {game.Name} to the Backlog")"
+                                @onclick="() => PutOnBoardAsync(game, VideoGameState.Backlog)">@(adding == game.Id ? "Adding…" : "Add")</button>
+                        <RowMenu Label="@($"More for {game.Name}")">
+                            <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.UpNext" @onclick="() => PutOnBoardAsync(game, VideoGameState.UpNext)">Add to Up next</button>
+                            <button type="button" role="menuitem" class="trove-menu-item" data-move="@VideoGameState.InProgress" @onclick="() => PutOnBoardAsync(game, VideoGameState.InProgress)">Add to In progress</button>
+                            @if (game.SteamStoreUrl is { } store)
+                            {
+                                <hr class="trove-menu-divider" />
+                                <a role="menuitem" class="trove-menu-item trove-external" href="@store" target="_blank" rel="noopener noreferrer">On Steam ↗</a>
+                            }
+                        </RowMenu>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+    @if (matches.Count > shown)
+    {
+        <button type="button" class="trove-button is-quiet trove-show-more" @onclick="() => shown += Page">
+            Show @Math.Min(Page, matches.Count - shown) more of @matches.Count.ToString("N0")
+        </button>
+    }
+}
+
+<p class="trove-credit">Game art and hours from Steam. Trove isn't made by Valve.</p>
+
+<UndoToast Notice="notice" OnClosed="() => notice = null" />
+
+@code {
+    // A big Steam library is a thousand games or more; the list shows them a page at a time.
+    private const int Page = 100;
+
+    private enum Sort { MostPlayed, RecentlyPlayed, Name }
+
+    private SteamShelf? Shelf;
+    private string? loadError;
+    private string? message;
+    private Notice? notice;
+    private string query = "";
+    private Sort sort = Sort.MostPlayed;
+    private bool offBoardOnly;
+    private int shown = Page;
+    private bool syncing;
+    private string? adding;
+    private DateTimeOffset now;
+
+    private SteamStatus Steam => Shelf!.Steam;
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        now = Time.GetUtcNow();
+        try
+        {
+            Shelf = await Library.GetSteamShelfAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            if (Shelf is null)
+            {
+                loadError = ex.Message;
+            }
+            else
+            {
+                message = $"The Steam shelf didn't refresh. {ex.Message}";
+            }
+        }
+        catch (JsonException)
+        {
+            loadError = UnreadableAnswer;
+        }
+    }
+
+    private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    private static string SortLabel(Sort choice) => choice switch
+    {
+        Sort.MostPlayed => "Most played",
+        Sort.RecentlyPlayed => "Recently played",
+        _ => "A to Z",
+    };
+
+    private void Order(Sort choice)
+    {
+        sort = choice;
+        shown = Page;
+    }
+
+    private void Filter(bool offBoard)
+    {
+        offBoardOnly = offBoard;
+        shown = Page;
+    }
+
+    private IEnumerable<VideoGame> Matches()
+    {
+        var words = query.Trim();
+        var games = Shelf!.Games.Where(g => (!offBoardOnly || g.State is null)
+            && (words.Length == 0 || g.Name.Contains(words, StringComparison.OrdinalIgnoreCase)));
+        return sort switch
+        {
+            Sort.MostPlayed => games.OrderByDescending(g => g.PlaytimeMinutes).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            Sort.RecentlyPlayed => games.OrderByDescending(g => g.LastPlayedAt ?? DateTimeOffset.MinValue).ThenByDescending(g => g.PlaytimeMinutes)
+                .ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            _ => games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    private async Task ConnectedAsync(ConnectSteamResult result)
+    {
+        Shelf = Shelf! with { Steam = result.Steam };
+        await LoadAsync();
+        notice = new Notice($"Connected {(result.Steam.PersonaName is { Length: > 0 } name ? name : "your Steam profile")}. {VideoGameFormat.GameCount(Shelf.Games.Count)} on the shelf.",
+            Link: ("Open the board", "library/games"));
+    }
+
+    private async Task SyncAsync()
+    {
+        syncing = true;
+        message = null;
+        try
+        {
+            var result = await Library.SyncSteamAsync();
+            await LoadAsync();
+            Shelf = Shelf! with { Steam = result.Steam };
+            notice = result.Steam.LastError is null ? new Notice(VideoGameFormat.Synced(result)) : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            message = $"The sync didn't run. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            message = UnreadableAnswer;
+        }
+        finally
+        {
+            syncing = false;
+        }
+    }
+
+    private async Task PutOnBoardAsync(VideoGame game, VideoGameState state)
+    {
+        adding = game.Id;
+        message = null;
+        try
+        {
+            var moved = await Library.MoveAsync(game.Id, new MoveVideoGameRequest(state, Today));
+            Replace(moved);
+            notice = new Notice($"Added {game.Name} to {state.Label()}", Undo: () => BackToShelfAsync(game), Link: ("Open the board", "library/games"));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException)
+        {
+            message = $"That change didn't save. {ex.Message}";
+        }
+        catch (JsonException)
+        {
+            message = UnreadableAnswer;
+        }
+        finally
+        {
+            adding = null;
+        }
+    }
+
+    private async Task BackToShelfAsync(VideoGame game)
+    {
+        try
+        {
+            Replace(await Library.MoveAsync(game.Id, new MoveVideoGameRequest(null, Today)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or JsonException)
+        {
+            message = $"That change didn't save. {ex.Message}";
+        }
+    }
+
+    private void Replace(VideoGame game) =>
+        Shelf = Shelf! with { Games = [.. Shelf.Games.Select(g => g.Id == game.Id ? game : g)] };
+}
