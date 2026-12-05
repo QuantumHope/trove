@@ -31,7 +31,7 @@
         <div class="trove-segmented trove-own-filter" role="group" aria-label="Show">
             @foreach (var choice in Enum.GetValues<Ownership>())
             {
-                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => ownership = choice">
+                <button type="button" class="trove-segment @(ownership == choice ? "is-on" : "")" data-filter="@choice" aria-pressed="@(ownership == choice ? "true" : "false")" @onclick="() => Show(choice)">
                     @choice <span class="trove-count">@Games.Count(g => Fits(g, choice) && VisibleColumns.Contains(g.State))</span>
                 </button>
             }
@@ -131,7 +131,14 @@
         loadError = null;
         try
         {
-            Games = [.. (await Shelf.GetShelfAsync()).Games];
+            var loaded = (await Shelf.GetShelfAsync()).Games;
+            // On a phone only one column shows: with nothing Up next, open on whichever column has games.
+            if (Games is null && !loaded.Any(g => g.State == tab))
+            {
+                tab = GameStates.Columns.FirstOrDefault(s => loaded.Any(g => g.State == s), tab);
+            }
+
+            Games = [.. loaded];
             // An empty shelf opens with the add form, since adding is the only thing to do.
             showAdd = showAdd || Games.Count == 0;
         }
@@ -146,6 +153,16 @@
     }
 
     private const string UnreadableAnswer = "The answer from CORA was in a form this app couldn't read. Reloading the page may fix it.";
+
+    // Narrowing the shelf can empty the one column a phone shows, so move to one the filter left games in.
+    private void Show(Ownership choice)
+    {
+        ownership = choice;
+        if (Count(tab) == 0)
+        {
+            tab = GameStates.Columns.FirstOrDefault(s => Count(s) > 0, tab);
+        }
+    }
 
     private static bool Fits(BoardGame game, Ownership choice) => choice switch
     {
@@ -233,30 +250,30 @@
 
     private async Task MoveToAsync(BoardGame before, GameState state, decimal? newRating = null, bool rate = false)
     {
-        var saved = await SaveAsync(async () =>
+        BoardGame? moved = null;
+        if (!await SaveAsync(async () => Put(moved = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(state)))))
         {
-            // Each step lands on the board as it saves, so a later step that fails leaves the board as CORA has it.
-            var moved = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(state));
-            Put(moved);
-            if (rate && newRating != moved.Rating)
-            {
-                Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(newRating)));
-            }
-        });
-        if (saved)
-        {
-            notice = new Notice(
-                state == GameState.Skipped ? $"Skipped {before.Name}" : $"Moved {before.Name} to {state.Label()}",
-                Undo: () => SaveAsync(async () =>
-                {
-                    var back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
-                    Put(back);
-                    if (back.Rating != before.Rating)
-                    {
-                        Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating)));
-                    }
-                }));
+            return;
         }
+
+        // The move has saved, so it keeps its Undo even when the rating after it doesn't save.
+        if (rate && newRating != moved!.Rating)
+        {
+            await SaveAsync(async () => Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(newRating))),
+                failed: $"Moved {before.Name} to {state.Label()}, but the rating didn't save.");
+        }
+
+        notice = new Notice(
+            state == GameState.Skipped ? $"Skipped {before.Name}" : $"Moved {before.Name} to {state.Label()}",
+            Undo: () => SaveAsync(async () =>
+            {
+                var back = await Shelf.MoveAsync(before.Id, new MoveBoardGameRequest(before.State));
+                Put(back);
+                if (back.Rating != before.Rating)
+                {
+                    Put(await Shelf.RateAsync(before.Id, new RateBoardGameRequest(before.Rating)));
+                }
+            }));
     }
 
     private async Task RateAsync(decimal? stars)
@@ -331,13 +348,21 @@
     private async Task ToggleOwnedAsync(BoardGame game)
     {
         var owned = !game.Owned;
-        if (await SaveAsync(async () => Put(await Shelf.UpdateAsync(game.Id, GameDetailsForm.From(game with { Owned = owned }).ToUpdate()))))
+        if (await SaveAsync(() => SetOwnedAsync(game.Id, owned)))
         {
             notice = new Notice(owned
                     ? game.OnWishlist() ? $"Marked {game.Name} owned. It's off your wishlist." : $"Marked {game.Name} owned"
                     : $"Marked {game.Name} not owned",
-                Undo: () => SaveAsync(async () => Put(await Shelf.UpdateAsync(game.Id, GameDetailsForm.From(game).ToUpdate()))));
+                Undo: () => SaveAsync(() => SetOwnedAsync(game.Id, game.Owned)));
         }
+    }
+
+    // An update replaces every detail, so it starts from the game as CORA has it now, not as this shelf loaded it,
+    // and an edit made elsewhere since isn't undone by marking the game owned.
+    private async Task SetOwnedAsync(string id, bool owned)
+    {
+        var latest = await Shelf.GetAsync(id);
+        Put(await Shelf.UpdateAsync(id, GameDetailsForm.From(latest with { Owned = owned }).ToUpdate()));
     }
 
     private async Task RemoveAsync(BoardGame game)
@@ -359,24 +384,36 @@
         SaveAsync(async () =>
         {
             var form = GameDetailsForm.From(game);
-            // Each step lands on the board as it saves, so a step that fails partway leaves the game shown as CORA has it.
             var back = (await Shelf.AddAsync(form.ToAdd() with { WikidataId = game.WikidataId })).Game;
             Put(back);
-            foreach (var play in game.Plays.Reverse())
+            // Once the game is back, each step lands on the board as it saves, and a step that fails says the game is back
+            // without all of it, not that nothing saved.
+            try
             {
-                back = await Shelf.LogPlayAsync(back.Id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
-                Put(back);
-            }
+                foreach (var play in game.Plays.Reverse())
+                {
+                    back = await Shelf.LogPlayAsync(back.Id, new LogPlayRequest(play.PlayedOn, play.Players, play.Note, Today));
+                    Put(back);
+                }
 
-            if (back.State != game.State)
-            {
-                back = await Shelf.MoveAsync(back.Id, new MoveBoardGameRequest(game.State));
-                Put(back);
-            }
+                if (back.State != game.State)
+                {
+                    back = await Shelf.MoveAsync(back.Id, new MoveBoardGameRequest(game.State));
+                    Put(back);
+                }
 
-            if (back.Rating != game.Rating)
+                if (back.Rating != game.Rating)
+                {
+                    Put(await Shelf.RateAsync(back.Id, new RateBoardGameRequest(game.Rating)));
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
-                Put(await Shelf.RateAsync(back.Id, new RateBoardGameRequest(game.Rating)));
+                message = $"{game.Name} is back on the shelf, but not all of it: {ex.Message}";
+            }
+            catch (JsonException)
+            {
+                message = $"{game.Name} is back on the shelf, but not all of it. {UnreadableAnswer}";
             }
         });
 
@@ -394,7 +431,7 @@
     }
 
     /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
-    private async Task<bool> SaveAsync(Func<Task> change)
+    private async Task<bool> SaveAsync(Func<Task> change, string failed = "That change didn't save.")
     {
         message = null;
         try
@@ -405,7 +442,7 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            message = $"{failed} {ex.Message}";
         }
         catch (JsonException)
         {

@@ -69,6 +69,19 @@ TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests
   rules. `tests/Trove.Desktop.Tests` covers the window's flow, address parsing and settings, and renders its screens
   headlessly to PNGs (`RenderTests`).
 
+## Docs
+
+`docs/guide` is how Trove works inside, page by page, in the shape of Tableside's guide: numbered `NN-slug.md` files,
+each with `title` and `summary` front matter, Mermaid diagrams with no colours set (the reader themes them), and a
+`Next:` link at the end. The same files show in the app under Settings → Docs (`Trove.Core/Docs/GuidePages`,
+`Trove.UI/Pages/Docs.razor`), where the README isn't a tab and a page's slug is its file name without the number.
+
+- Keep the guide in step with the code. A change that alters what a page says changes the page in the same branch.
+- A new page gets the next number, a row in `docs/guide/README.md`, and the `Next:` link on the page before it.
+- Work that isn't on `main` yet goes in an "Under review, not on main yet" or "Not built yet" quote callout, and moves
+  into the page once it merges.
+- Decisions are CORA's ADRs; add a row to `docs/adr/README.md` when CORA gains one about Trove.
+
 ## Decisions already made
 
 These were settled with the user on Nov 25-26, 2026 (design page in the HopeLab channel, scope on HopeLab issue 16):

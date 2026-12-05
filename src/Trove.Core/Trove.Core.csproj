@@ -3,4 +3,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Trove.Tests" />
   </ItemGroup>
+
+  <!-- The guide's pages, read by the Docs screen (GuidePages). They stay in docs/guide, where GitHub and HopeLab's Docs
+       tab read them too, so a page is written once for all three. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs\guide\*.md" LogicalName="Trove.Guide.%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
 </Project>

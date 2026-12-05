@@ -166,9 +166,59 @@ public sealed class BoardGameBoardTests : BunitContext
         page.Find(".trove-dialog .trove-stars").KeyDown("End");
         page.Find(".trove-rate-save").Click();
 
-        Assert.Contains("didn't save", page.Find(".trove-banner.is-error").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Moved Catan to Done, but the rating didn't save.", page.Find(".trove-banner.is-error").TextContent, StringComparison.Ordinal);
         Assert.Contains("Catan", page.Find("[aria-label=Done]").TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain("Catan", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+
+        // The move keeps its Undo.
+        page.Find(".trove-undo-action").Click();
+        Assert.Contains("Catan", page.Find("[aria-label='Up next']").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Putting_a_removed_game_back_says_when_not_all_of_it_came_back()
+    {
+        var page = Render<BoardGames>();
+        page.Find("[data-game=wingspan] .trove-menu-button").Click();
+        page.Find("[data-game=wingspan] .trove-game-remove").Click();
+        shelf.RateFailure = "CORA didn't answer.";
+
+        page.Find(".trove-undo-action").Click();
+
+        Assert.Contains("Wingspan is back on the shelf, but not all of it", page.Find(".trove-banner.is-error").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Wingspan", page.Find("[aria-label=Done]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void With_nothing_up_next_the_shelf_opens_on_a_column_with_games()
+    {
+        shelf.Set("catan", GameState.Backlog);
+        var page = Render<BoardGames>();
+
+        Assert.Contains("is-current", page.Find("[aria-label=Backlog]").ClassList);
+    }
+
+    [Fact]
+    public void Narrowing_the_shelf_moves_off_a_column_it_emptied()
+    {
+        var page = Render<BoardGames>();
+        Assert.Contains("is-current", page.Find("[aria-label='Up next']").ClassList);
+
+        page.Find("[data-filter=Wishlist]").Click();
+
+        Assert.Contains("is-current", page.Find("[aria-label=Backlog]").ClassList);
+    }
+
+    [Fact]
+    public void The_games_page_shown_for_a_game_thats_gone_shows_nothing_of_the_last_game()
+    {
+        var page = Render<BoardGameDetail>(p => p.Add(x => x.Id, "wingspan"));
+        Assert.Contains("Wingspan", page.Markup, StringComparison.Ordinal);
+
+        page.Render(p => p.Add(x => x.Id, "gone"));
+
+        Assert.DoesNotContain("Wingspan", page.Markup, StringComparison.Ordinal);
+        Assert.Contains("isn't on the shelf any more", page.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -365,6 +415,8 @@ public sealed class BoardGameBoardTests : BunitContext
         public string? RateFailure { get; set; }
 
         public void Clear() => games.Clear();
+
+        public void Set(string id, GameState state) => Replace(Find(id) with { State = state });
 
         public Task<BoardGameShelf> GetShelfAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new BoardGameShelf([.. games]));
