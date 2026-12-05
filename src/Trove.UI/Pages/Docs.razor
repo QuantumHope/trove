@@ -61,7 +61,9 @@ else
 
         if (!string.Equals(Page, current.Slug, StringComparison.Ordinal))
         {
-            Navigation.NavigateTo(GuideMarkdown.PageHref(current.Slug), replace: true);
+            // Keep the #heading the address named, so the page still opens there.
+            var hash = new Uri(Navigation.Uri).Fragment.TrimStart('#');
+            Navigation.NavigateTo(GuideMarkdown.PageHref(current.Slug, hash), replace: true);
         }
 
         html = GuideMarkdown.ToHtml(current, pages);

@@ -10,13 +10,13 @@ namespace Trove.UI.Docs;
 /// <summary>
 /// Turns a guide page into the HTML the Docs screen shows. Raw HTML in a page is shown as text, never run. Headings get
 /// GitHub's ids, so a link to <c>page.md#heading</c> lands in the same place here and on GitHub. Mermaid blocks come
-/// out as <c>&lt;pre class="mermaid"&gt;</c> with their text escaped, for docs.js to draw.
+/// out as <c>&lt;pre class="mermaid"&gt;</c> with their text escaped, for docs.js to draw. The front matter is already
+/// gone (<see cref="GuidePages.Parse"/>), so a page that opens with a <c>---</c> rule keeps it.
 /// </summary>
 public static class GuideMarkdown
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml()
-        .UseYamlFrontMatter()
         .UseAutoIdentifiers(AutoIdentifierOptions.GitHub)
         .UsePipeTables()
         .UseEmphasisExtras()
@@ -31,12 +31,24 @@ public static class GuideMarkdown
         var document = Markdown.Parse(page.Body, Pipeline);
         foreach (var link in document.Descendants<LinkInline>())
         {
-            if (link.IsImage || link.Url is null)
+            if (link.Url is null)
             {
                 continue;
             }
 
-            Point(link, GuidePages.Resolve(link.Url, pages), page.Slug);
+            var target = GuidePages.Resolve(link.Url, pages);
+            if (link.IsImage)
+            {
+                // A picture in the repository is read from GitHub's raw files, since the app doesn't serve docs/.
+                if (target is GuideLink.Repo picture)
+                {
+                    link.Url = picture.RawHref;
+                }
+
+                continue;
+            }
+
+            Point(link, target, page.Slug);
         }
 
         foreach (var link in document.Descendants<AutolinkInline>())

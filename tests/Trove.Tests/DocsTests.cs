@@ -44,6 +44,9 @@ public sealed partial class GuidePageTests
         Assert.Null(GuidePages.Parse("README.md", "# Guide"));
         Assert.Null(GuidePages.Parse("notes.md", "# Notes"));
         Assert.Equal("Untitled", GuidePages.Parse("09-x.md", "# Untitled\nBody")!.Title);
+        Assert.Equal("---\nIntro\n\n---\nMore", GuidePages.Parse("02-x.md", "---\n---\n---\nIntro\n\n---\nMore")!.Body);
+        var dashes = GuidePages.Parse("03-y.md", "---\ntitle: A\nsummary: ---x\n----\n---\nBody")!;
+        Assert.Equal(("A", "Body"), (dashes.Title, dashes.Body));
     }
 
     [Theory]
@@ -92,6 +95,9 @@ public sealed partial class GuidePageTests
                     case GuideLink.Here h when !ids[page.Slug].Contains(h.Hash):
                         problems.Add($"{page.FileName}: {href} has no heading here");
                         break;
+                    case GuideLink.Web { IsAbsolute: false }:
+                        problems.Add($"{page.FileName}: {href} climbs out of the repository, which only works on GitHub");
+                        break;
                     case GuideLink.Repo r:
                         var path = Path.Combine(root, r.Path.Split('#')[0].TrimEnd('/'));
                         if (!File.Exists(path) && !Directory.Exists(path))
@@ -120,6 +126,8 @@ public sealed partial class GuidePageTests
                 a["<b>A</b>"] --> b
             ```
 
+            ![Board](../screenshots/home.png)
+
             [Out](https://example.com) · [Saving](07-saving-and-loading-state.md#tables) · [Up](#what-the-browser-keeps) · [Repo](../../README.md)
             """);
 
@@ -135,6 +143,7 @@ public sealed partial class GuidePageTests
         Assert.Contains("<a href=\"docs/saving-and-loading-state#tables\">Saving</a>", html, StringComparison.Ordinal);
         Assert.Contains("<a href=\"docs/here#what-the-browser-keeps\" data-hash=\"what-the-browser-keeps\">Up</a>", html, StringComparison.Ordinal);
         Assert.Contains("<a href=\"https://github.com/QuantumHope/Trove/blob/main/README.md\" target=\"_blank\"", html, StringComparison.Ordinal);
+        Assert.Contains("<img src=\"https://raw.githubusercontent.com/QuantumHope/Trove/main/docs/screenshots/home.png\" alt=\"Board\"", html, StringComparison.Ordinal);
     }
 
     private static HashSet<string> Ids(string html) =>
@@ -153,7 +162,7 @@ public sealed partial class GuidePageTests
         throw new InvalidOperationException("Couldn't find the repository's root from the test's folder.");
     }
 
-    [GeneratedRegex(@"(?<!\!)\[[^\]]*\]\((?<href>[^)\s]+)\)")]
+    [GeneratedRegex(@"\[[^\]]*\]\((?<href>[^)\s]+)\)")]
     private static partial Regex MarkdownLink();
 
     [GeneratedRegex("id=\"(?<id>[^\"]+)\"")]

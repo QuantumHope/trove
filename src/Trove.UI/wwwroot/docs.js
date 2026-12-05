@@ -129,6 +129,15 @@ function scrollToHash(root, hash, smooth) {
     return true;
 }
 
+/** A #hash as the heading's id has it; a malformed escape is left as it is. */
+function decode(hash) {
+    try {
+        return decodeURIComponent(hash ?? "");
+    } catch {
+        return hash ?? "";
+    }
+}
+
 let observer = null;
 let current = null;
 
@@ -141,9 +150,14 @@ export function showPage(root) {
         root.addEventListener("click", event => {
             const link = event.target instanceof Element ? event.target.closest("a[data-hash]") : null;
             if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            if (scrollToHash(root, link.dataset.hash, true)) {
+            if (scrollToHash(root, decode(link.dataset.hash), true)) {
                 event.preventDefault();
-                history.replaceState(history.state, "", link.href);
+                // Through Blazor, so its address keeps up; the page is the same, so nothing renders again.
+                if (window.Blazor?.navigateTo) {
+                    window.Blazor.navigateTo(link.href, { replaceHistoryEntry: true });
+                } else {
+                    history.replaceState(history.state, "", link.href);
+                }
             }
         });
     }
@@ -152,7 +166,7 @@ export function showPage(root) {
     observer.disconnect();
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-    const hash = decodeURIComponent(location.hash.slice(1));
+    const hash = decode(location.hash.slice(1));
     if (!scrollToHash(root, hash, false)) window.scrollTo({ top: 0 });
     drawDiagrams(root);
 }

@@ -22,6 +22,9 @@ public static partial class GuidePages
     /// <summary>Where a link to another file in the repository opens.</summary>
     public const string RepoBlob = "https://github.com/QuantumHope/Trove/blob/main/";
 
+    /// <summary>Where an image in the repository is read from.</summary>
+    public const string RepoRaw = "https://raw.githubusercontent.com/QuantumHope/Trove/main/";
+
     /// <summary>The guide's folder, from the repository's root.</summary>
     public const string Folder = "docs/guide/";
 
@@ -89,13 +92,16 @@ public static partial class GuidePages
             return (values, text);
         }
 
-        var end = text.IndexOf("\n---", 4, StringComparison.Ordinal);
-        if (end < 0)
+        // The closing line is exactly "---", so a "----" rule or "---x" inside a value doesn't end it.
+        var close = ClosingLine().Match(text, 3);
+        if (!close.Success)
         {
             return (values, text);
         }
 
-        foreach (var line in text[4..end].Split('\n'))
+        var end = close.Index;
+
+        foreach (var line in (end > 4 ? text[4..end] : "").Split('\n'))
         {
             var colon = line.IndexOf(':', StringComparison.Ordinal);
             if (colon <= 0 || char.IsWhiteSpace(line[0]))
@@ -112,8 +118,8 @@ public static partial class GuidePages
             values[line[..colon].Trim()] = value;
         }
 
-        var after = text.IndexOf('\n', end + 4);
-        return (values, after < 0 ? "" : text[(after + 1)..].TrimStart('\n'));
+        var after = end + close.Length;
+        return (values, after >= text.Length ? "" : text[after..].TrimStart('\n'));
     }
 
     /// <summary>
@@ -194,6 +200,9 @@ public static partial class GuidePages
     [GeneratedRegex(@"^(?<order>\d+)-(?<slug>[a-z0-9-]+)\.md$")]
     private static partial Regex FileNamePattern();
 
+    [GeneratedRegex(@"\n?^---[ \t]*(\n|$)", RegexOptions.Multiline)]
+    private static partial Regex ClosingLine();
+
     [GeneratedRegex(@"^#\s+(?<text>.+)$", RegexOptions.Multiline)]
     private static partial Regex FirstHeading();
 
@@ -218,8 +227,18 @@ public abstract record GuideLink
     public sealed record Repo(string Path) : GuideLink
     {
         public string Href => GuidePages.RepoBlob + Path;
+
+        /// <summary>The file itself, for an image: GitHub's blob page is a page, not the picture.</summary>
+        public string RawHref => GuidePages.RepoRaw + Path;
     }
 
-    /// <summary>Anywhere else: left as written.</summary>
-    public sealed record Web(string Href) : GuideLink;
+    /// <summary>
+    /// Anywhere else, left as written: an address with a scheme, or a relative path that climbs out of the repository.
+    /// The second works on GitHub but not in the app, so the guide's link test refuses it (<see cref="IsAbsolute"/>).
+    /// </summary>
+    public sealed record Web(string Href) : GuideLink
+    {
+        /// <summary>True for an address with a scheme, which opens the same anywhere.</summary>
+        public bool IsAbsolute => Href.StartsWith("//", StringComparison.Ordinal) || Href.Contains(':', StringComparison.Ordinal);
+    }
 }
