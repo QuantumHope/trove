@@ -114,6 +114,42 @@ public sealed class WatchTests : BunitContext
     }
 
     [Fact]
+    public void Mark_done_stops_the_players_reports_before_the_move()
+    {
+        library.MoveGate = new TaskCompletionSource();
+        var page = Open();
+        page.Find(".trove-player-poster").Click();
+
+        page.Find(".trove-viewer-actions .is-primary").Click();
+        page.Find("[role=dialog] .is-quiet + button").Click();
+
+        // The move is on its way: the player has stopped, and a report that was already sent doesn't save.
+        Assert.Contains(JSInterop.Invocations, i => i.Identifier == "finish");
+        page.InvokeAsync(() => page.Instance.OnPosition(1_234));
+        Assert.Empty(resume.Saves);
+
+        page.InvokeAsync(() => library.MoveGate.SetResult());
+        page.WaitForAssertion(() => Assert.Contains("Watched", page.Find(".trove-viewer-state").TextContent, StringComparison.Ordinal));
+        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "carryOn");
+    }
+
+    [Fact]
+    public void Mark_done_that_didnt_save_keeps_the_spot_again()
+    {
+        library.MoveFailure = "CORA is restarting.";
+        var page = Open();
+        page.Find(".trove-player-poster").Click();
+
+        page.Find(".trove-viewer-actions .is-primary").Click();
+        page.Find("[role=dialog] .is-quiet + button").Click();
+
+        Assert.Contains("didn't save", page.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.Contains(JSInterop.Invocations, i => i.Identifier == "carryOn");
+        page.InvokeAsync(() => page.Instance.OnPosition(1_234));
+        Assert.Single(resume.Saves);
+    }
+
+    [Fact]
     public void The_end_of_the_video_offers_mark_done()
     {
         var page = Open();

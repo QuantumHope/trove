@@ -146,6 +146,8 @@
     private bool ended;
     private WatchState? moved;
     private bool autoMoved;
+    // Marking done is on its way: the player's reports stop, so none saves the spot again after CORA drops it.
+    private bool finishing;
     private bool disposed;
     private string unavailableTitle = "";
     private string unavailableDetail = "";
@@ -297,7 +299,7 @@
     [JSInvokable]
     public async Task OnPosition(int seconds)
     {
-        if (video is { State: not WatchState.Done } playing && seconds > 5)
+        if (video is { State: not WatchState.Done } playing && !finishing && seconds > 5)
         {
             // A save that fails leaves the browser's own copy, which the next open sends.
             await Spots.TrySaveAsync(ResumeKind.Playthrough, playing.VideoId, ResumeUnit.Seconds, seconds);
@@ -343,25 +345,46 @@
     {
         rating = false;
         moved = null;
-        if (await SaveAsync(() => Library.MoveAsync(video!.VideoId, new MoveRequest(WatchState.Done, stars, Today))))
+        finishing = true;
+        try
         {
-            // CORA drops its spot when the video moves to Done; this browser's copy goes too.
-            resumeSeconds = 0;
-            try
+            // Stop the player first: a 15-second report sent while the move is on its way would save the spot again
+            // after CORA drops it. finish() also forgets this browser's copy and stops the save when the page closes.
+            await PlayerAsync(player, "finish");
+            if (await SaveAsync(() => Library.MoveAsync(video!.VideoId, new MoveRequest(WatchState.Done, stars, Today))))
             {
-                // The player's own finish() also stops it saving the spot again when the page closes.
-                if (player is not null)
+                // CORA dropped its spot with the move to Done; this browser's copy goes too.
+                resumeSeconds = 0;
+                if (player is null)
                 {
-                    await player.InvokeVoidAsync("finish");
-                }
-                else if (module is not null)
-                {
-                    await module.InvokeVoidAsync("forget", video!.VideoId);
+                    await PlayerAsync(module, "forget", video!.VideoId);
                 }
             }
-            catch (JSException)
+            else
             {
+                // It's still being watched: keep the spot again.
+                await PlayerAsync(player, "carryOn");
             }
+        }
+        finally
+        {
+            finishing = false;
+        }
+    }
+
+    private static async Task PlayerAsync(IJSObjectReference? handle, string method, params object?[] args)
+    {
+        if (handle is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await handle.InvokeVoidAsync(method, args);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
+        {
         }
     }
 

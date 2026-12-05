@@ -84,7 +84,7 @@ const reportEvery = 15000;
  * Builds the player inside `host` and starts it at `startAt` seconds, the spot the page offered. `dotnet` gets
  * OnPlaying(), OnEnded(), OnPlayerError(code) and OnPosition(seconds): every 15 seconds while playing, and on pause
  * and when the page is hidden, so CORA has the spot for the other devices. Returns a handle whose finish() forgets the
- * saved spot for good and whose dispose() saves the position, unless the video finished, tears the player down and
+ * saved spot for good and stops the reports (carryOn() starts them again), and whose dispose() saves the position, unless the video finished, tears the player down and
  * answers the last position in seconds (-1 when finished), for the page to send once more.
  */
 export async function mount(host, videoId, startAt, dotnet) {
@@ -177,6 +177,24 @@ export async function mount(host, videoId, startAt, dotnet) {
             finished = true;
             clearInterval(timer);
             forget(videoId);
+        },
+        // Undoes finish() when marking the video done didn't save: keeps the spot again and, if it's playing,
+        // reports it again.
+        carryOn() {
+            if (gone || !finished) {
+                return;
+            }
+            finished = false;
+            keep();
+            let playing = false;
+            try {
+                playing = player.getPlayerState() === window.YT.PlayerState.PLAYING;
+            } catch {
+            }
+            if (playing) {
+                clearInterval(timer);
+                timer = setInterval(keep, reportEvery);
+            }
         },
         dispose() {
             clearInterval(timer);
