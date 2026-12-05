@@ -71,6 +71,14 @@
     </div>
 </section>
 
+<section class="trove-card" aria-labelledby="docs-heading">
+    <h2 id="docs-heading">Docs</h2>
+    <p class="trove-settings-text">How Trove is put together: the pieces, how it talks to CORA, the columns, where things come from, and the desktop window. The same pages are in the repository's docs/guide folder.</p>
+    <div class="trove-setup-actions">
+        <a class="trove-button" href="docs">Read the guide</a>
+    </div>
+</section>
+
 @if (askingAddress)
 {
     <CoraAddressDialog OnSaved="AddressSaved" OnLater="() => askingAddress = false" />

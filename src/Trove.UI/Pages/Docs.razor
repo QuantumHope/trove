@@ -1,0 +1,107 @@
+@page "/docs"
+@page "/docs/{Page}"
+@implements IAsyncDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@* The guide: how Trove works inside, one tab per page of docs/guide, the same files GitHub and HopeLab's Docs tab show.
+   A link to another page opens its tab, #heading scrolls, and anything else opens in a new tab. Diagrams are drawn by
+   docs.js in the theme on screen. On a narrow window the tabs become a row across the top. *@
+
+<PageTitle>@(current is null ? "Docs" : $"{current.Title} · Docs") · Trove</PageTitle>
+
+<p class="trove-back"><a href="settings">← Settings</a></p>
+<h1>Docs</h1>
+<p class="trove-lead">How Trove is put together, for anyone building on it.</p>
+
+@if (current is null)
+{
+    <p class="trove-empty" role="status">This copy of Trove was built without its guide.</p>
+}
+else
+{
+    <div class="trove-docs">
+        <nav class="trove-docs-tabs" aria-label="Guide pages">
+            <ol>
+                @foreach (var tab in pages)
+                {
+                    var isCurrent = tab == current;
+                    <li>
+                        <a href="@GuideMarkdown.PageHref(tab.Slug)" class="trove-docs-tab @(isCurrent ? "is-active" : "")"
+                           aria-current="@(isCurrent ? "page" : null)" title="@tab.Summary">@tab.Title</a>
+                    </li>
+                }
+            </ol>
+        </nav>
+        <article class="trove-docs-body" @ref="article" aria-label="@current.Title">
+            @((MarkupString)html)
+        </article>
+    </div>
+}
+
+@code {
+    private readonly IReadOnlyList<GuidePage> pages = GuidePages.All;
+    private GuidePage? current;
+    private string html = "";
+    private string? shown;
+    private ElementReference article;
+    private IJSObjectReference? module;
+
+    /// <summary>The page's slug; none, or one Trove doesn't have, shows the first page at its own address.</summary>
+    [Parameter]
+    public string? Page { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        current = GuidePages.Find(pages, Page) ?? pages.FirstOrDefault();
+        if (current is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(Page, current.Slug, StringComparison.Ordinal))
+        {
+            // Keep the #heading the address named, so the page still opens there.
+            var hash = new Uri(Navigation.Uri).Fragment.TrimStart('#');
+            Navigation.NavigateTo(GuideMarkdown.PageHref(current.Slug, hash), replace: true);
+        }
+
+        html = GuideMarkdown.ToHtml(current, pages);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (current is null || shown == current.Slug)
+        {
+            return;
+        }
+
+        shown = current.Slug;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Trove.UI/docs.js");
+            await module.InvokeVoidAsync("showPage", article);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException)
+        {
+            // Without the script the page still reads: diagrams show as text and links still work.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await module.InvokeVoidAsync("leave");
+            await module.DisposeAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+        }
+    }
+}

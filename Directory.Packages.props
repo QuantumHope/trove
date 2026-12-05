@@ -1,6 +1,8 @@
 <Project>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+    <!-- Renders the guide (docs/guide) on the Docs screen. -->
+    <PackageVersion Include="Markdig" Version="1.6.0" />
     <!-- The desktop window (src/Trove.Desktop). Versions match the HopeLab Bench's and OneRing's, so the Avalonia apps
          move together. -->
     <PackageVersion Include="Avalonia" Version="12.2.0" />
