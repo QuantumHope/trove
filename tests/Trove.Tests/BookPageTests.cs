@@ -275,6 +275,18 @@ public sealed class BookBoardTests : BunitContext
     }
 
     [Fact]
+    public void A_raw_cover_lookup_failure_names_open_library_and_reads_plainly()
+    {
+        library.Lookup = new BookLookupStatus(3, "Response status code does not indicate success: 503 (Service Unavailable).", DateTimeOffset.UtcNow);
+        var page = Render<Books>();
+
+        var banner = page.Find(".trove-book-lookup").TextContent;
+        Assert.Contains("Open Library didn't answer the last try.", banner, StringComparison.Ordinal);
+        Assert.Contains("error 503", banner, StringComparison.Ordinal);
+        Assert.DoesNotContain("Response status code", banner, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_empty_library_offers_the_imports()
     {
         library.Books.Clear();

@@ -45,7 +45,7 @@
                     <span class="trove-player-play" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
                     </span>
-                    <span class="trove-player-hint">@(resumeSeconds > 0 ? $"Pick up at {Clock(resumeSeconds)}" : $"Play · {VideoFormat.Duration(video.Duration)}")</span>
+                    <span class="trove-player-hint">@(resumeSeconds > 0 ? $"Pick up at {Clock(resumeSeconds)}" : (video.Duration > TimeSpan.Zero ? $"Play · {VideoFormat.Duration(video.Duration)}" : "Play"))</span>
                 </button>
             }
             else if (stage == PlayerStage.Unavailable)
@@ -193,7 +193,10 @@
         }
 
         yield return VideoFormat.Ago(video.PublishedAt, Time.GetUtcNow());
-        yield return VideoFormat.Duration(video.Duration);
+        if (video.Duration > TimeSpan.Zero)
+        {
+            yield return VideoFormat.Duration(video.Duration);
+        }
     }
 
     private async Task PlayAsync()

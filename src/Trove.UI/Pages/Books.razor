@@ -198,12 +198,12 @@
 <UndoToast Notice="notice" OnClosed="() => notice = null" />
 
 @code {
-    // The lookup's own sentences ("Open Library is asking Trove to slow down.") read fine as they are;
-    // a raw HTTP failure doesn't, so that one gets a plain line instead.
+    // The lookup's own sentences ("Open Library is asking Trove to slow down.") read fine as they are. Anything else
+    // gets Open Library named first, so it's clear which service failed, with the error made plain.
     private static string LookupProblem(string error) =>
-        error.StartsWith("Response status code", StringComparison.Ordinal)
-            ? "Open Library didn't answer the last try."
-            : error;
+        error.StartsWith("Open Library", StringComparison.Ordinal)
+            ? CoraProblems.PlainText(error)
+            : "Open Library didn't answer the last try. " + CoraProblems.PlainText(error);
 
     // A big Goodreads library is thousands of books; each column shows them a page at a time.
     private const int Page = 50;

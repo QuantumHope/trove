@@ -14,8 +14,14 @@ public static class VideoFormat
     /// How long a video runs, in hours and minutes: 36h 20m, 45m. A full playthrough runs for dozens of hours, and as a
     /// clock (36:20:00) that reads like a time of day.
     /// </summary>
+    /// <remarks>A video whose length isn't known yet (a premiere, or a sync that got no details) comes back empty.</remarks>
     public static string Duration(TimeSpan length)
     {
+        if (length <= TimeSpan.Zero)
+        {
+            return "";
+        }
+
         var minutes = (int)Math.Round(length.TotalMinutes, MidpointRounding.AwayFromZero);
         return minutes switch
         {

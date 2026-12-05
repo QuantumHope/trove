@@ -240,6 +240,17 @@ public sealed class ArticleBoardTests : BunitContext
     }
 
     [Fact]
+    public void When_cora_is_away_for_both_feeds_and_knowledge_one_note_says_so()
+    {
+        library.Feeds = new FeedSyncStatus(Connected: true, LastSyncedAt: Added, Error: "CORA couldn't be reached for new feed posts.");
+        library.KnowledgeError = "CORA couldn't be reached to say which articles it has read.";
+        var page = Render<Articles>();
+
+        Assert.Single(page.FindAll(".trove-banner"));
+        Assert.Contains("CORA couldn't be reached just now", page.Find(".trove-cora-away").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_healthy_feed_copy_shows_no_banner_and_links_to_feeds_in_cora()
     {
         library.Feeds = new FeedSyncStatus(Connected: true, LastSyncedAt: Added, Error: null);

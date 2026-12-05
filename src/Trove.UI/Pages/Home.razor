@@ -247,8 +247,11 @@
         video.State == WatchState.InProgress
             ? resume.TryGetValue(video.VideoId, out var seconds) && seconds > 0
                 ? $"Resume at {VideoFormat.Length(TimeSpan.FromSeconds(seconds))}"
-                : $"In progress · {VideoFormat.Duration(video.Duration)}"
-            : $"Up next · {VideoFormat.Duration(video.Duration)}";
+                : WithLength("In progress", video)
+            : WithLength("Up next", video);
+
+    private static string WithLength(string state, Playthrough video) =>
+        video.Duration > TimeSpan.Zero ? $"{state} · {VideoFormat.Duration(video.Duration)}" : state;
 
     public async ValueTask DisposeAsync()
     {

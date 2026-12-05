@@ -5,7 +5,10 @@
 <article class="trove-row-item has-thumb trove-video" data-video="@Video.VideoId">
     <a class="trove-video-thumb" href="@WatchHere" tabindex="-1" aria-hidden="true">
         <img src="@Video.ThumbnailUrl" alt="" loading="lazy" />
-        <span class="trove-video-length">@VideoFormat.Duration(Video.Duration)</span>
+        @if (Video.Duration > TimeSpan.Zero)
+        {
+            <span class="trove-video-length">@VideoFormat.Duration(Video.Duration)</span>
+        }
     </a>
     <div class="trove-row-body">
         <a class="trove-video-title" href="@WatchHere" title="@Video.Title">@title.Game</a>
