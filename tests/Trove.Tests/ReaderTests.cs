@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Trove.Core.Articles;
+using Trove.Core.Resume;
 using Trove.Core.Viewing;
 using Trove.UI.Pages;
 using Trove.UI.Viewing;
@@ -11,12 +12,14 @@ public sealed class ReaderTests : BunitContext
 {
     private readonly ArticleBoardTests.FakeLibrary library = new();
     private readonly FakeFrames frames = new();
+    private readonly FakeResumeStore spots;
 
     public ReaderTests()
     {
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IArticleLibrary>(library);
         Services.AddSingleton<IFrameChecker>(frames);
+        spots = Services.AddFakeResume();
     }
 
     private IRenderedComponent<Read> Open(string id) => Render<Read>(p => p.Add(r => r.Id, id));
@@ -110,6 +113,66 @@ public sealed class ReaderTests : BunitContext
         Assert.Empty(page.FindAll("iframe"));
         Assert.Empty(frames.Checked);
         Assert.Contains("part of CORA", page.Find(".trove-reader-blocked").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Where_you_stopped_on_another_device_sets_the_slider_and_says_where_it_came_from()
+    {
+        spots.Put(new ResumePoint(ResumeKind.Article, "saved", ResumeUnit.Percent, 45, DateTimeOffset.UtcNow.AddHours(-2), "phone"));
+
+        var page = Open("saved");
+
+        Assert.Equal("45", page.Find("#spot-range").GetAttribute("value"));
+        Assert.Equal("Last saved 45% · from your phone", page.Find(".trove-spot-status").TextContent);
+    }
+
+    [Fact]
+    public void Save_spot_keeps_the_percent_in_cora_with_this_devices_label()
+    {
+        var page = Open("saved");
+
+        page.Find("#spot-range").Input("60");
+        Assert.Equal("60%", page.Find(".trove-spot-value").TextContent);
+        page.Find("form.trove-spot-control").Submit();
+
+        var save = spots.Saves.Single();
+        Assert.Equal((ResumeKind.Article, "saved", ResumeUnit.Percent, 60m, "browser"),
+            (save.Kind, save.ItemId, save.Request.Unit, save.Request.Value, save.Request.Device));
+        Assert.Equal("Saved 60%", page.Find(".trove-spot-status").TextContent);
+    }
+
+    [Fact]
+    public void A_newer_spot_saved_elsewhere_stands_and_the_slider_moves_to_it()
+    {
+        var page = Open("saved");
+        spots.Put(new ResumePoint(ResumeKind.Article, "saved", ResumeUnit.Percent, 80, DateTimeOffset.UtcNow.AddHours(1), "desktop window"));
+
+        page.Find("#spot-range").Input("20");
+        page.Find("form.trove-spot-control").Submit();
+
+        Assert.Equal("80", page.Find("#spot-range").GetAttribute("value"));
+        Assert.Equal("A newer spot was already saved: 80% · from the desktop window", page.Find(".trove-spot-status").TextContent);
+    }
+
+    [Fact]
+    public void A_spot_that_didnt_save_says_why()
+    {
+        spots.SaveFailure = "CORA is restarting.";
+        var page = Open("saved");
+
+        page.Find("form.trove-spot-control").Submit();
+
+        Assert.Equal("That spot didn't save. CORA is restarting.", page.Find(".trove-spot-status").TextContent);
+    }
+
+    [Fact]
+    public void A_finished_article_has_no_stopped_at_control()
+    {
+        library.Extra = ArticleBoardTests.Saved("finished", "https://example.com/f", "All read", ReadState.Done);
+
+        var page = Open("finished");
+
+        Assert.Empty(page.FindAll(".trove-spot-control"));
     }
 
     [Fact]

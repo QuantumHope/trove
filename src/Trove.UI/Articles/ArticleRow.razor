@@ -7,6 +7,10 @@
     <div class="trove-row-body">
         <p class="trove-article-site">@string.Join(" · ", Meta())</p>
         <a class="trove-article-title" href="@ReadHere" title="@Article.Title">@Article.Title</a>
+        @if (Article.State == ReadState.Reading && Spot is not null)
+        {
+            <p class="trove-article-spot"><span class="trove-spot">@Spot</span></p>
+        }
 
         @if (Article.Cora is { } cora)
         {
@@ -83,6 +87,9 @@
     [Parameter, EditorRequired] public Article Article { get; set; } = default!;
 
     [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>How far you got, such as "45% read", shown on an In progress article.</summary>
+    [Parameter] public string? Spot { get; set; }
 
     [Parameter] public EventCallback<(Article Article, ReadState State)> OnMove { get; set; }
 

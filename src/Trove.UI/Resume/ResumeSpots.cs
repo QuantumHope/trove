@@ -65,16 +65,19 @@ public sealed class ResumeSpots(IResumeStore store, IJSRuntime js, TimeProvider 
         }
     }
 
-    /// <summary>Saves a spot taken now on this device. Throws as the store does, for a page that says why.</summary>
-    public async Task<SaveResumeResult> SaveAsync(ResumeKind kind, string itemId, ResumeUnit unit, decimal value, DateTimeOffset? at = null) =>
-        await store.SaveAsync(kind, itemId, new SaveResumeRequest(unit, value, at ?? time.GetUtcNow(), await DeviceAsync()));
+    /// <summary>
+    /// Saves a spot taken now on this device. Throws as the store does, for a page that says why. An undo passes the
+    /// spot's own time and device, so it comes back as it was.
+    /// </summary>
+    public async Task<SaveResumeResult> SaveAsync(ResumeKind kind, string itemId, ResumeUnit unit, decimal value, DateTimeOffset? at = null, string? device = null) =>
+        await store.SaveAsync(kind, itemId, new SaveResumeRequest(unit, value, at ?? time.GetUtcNow(), device ?? await DeviceAsync()));
 
-    /// <summary>Saves a spot when it can; null when it didn't save. For the player's background saves.</summary>
-    public async Task<SaveResumeResult?> TrySaveAsync(ResumeKind kind, string itemId, ResumeUnit unit, decimal value, DateTimeOffset? at = null)
+    /// <summary>Saves a spot when it can; null when it didn't save. For the player's background saves and undo.</summary>
+    public async Task<SaveResumeResult?> TrySaveAsync(ResumeKind kind, string itemId, ResumeUnit unit, decimal value, DateTimeOffset? at = null, string? device = null)
     {
         try
         {
-            return await SaveAsync(kind, itemId, unit, value, at);
+            return await SaveAsync(kind, itemId, unit, value, at, device);
         }
         catch (Exception ex) when (IsReadFailure(ex) || ex is ArgumentException or KeyNotFoundException)
         {

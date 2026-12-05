@@ -3,10 +3,12 @@
 @inject IFrameChecker Frames
 @inject NavigationManager Nav
 @inject TimeProvider Time
+@inject ResumeSpots Spots
 
 @* One article, shown inside Trove when its site allows it. CORA reads the page's headers first (ADR-132 in CORA): a
    site that refuses frames gets a plain explanation and a new-tab button instead of a blank box. The page runs
-   sandboxed and never shares CORA's sign-in. Opening an article moves it to In progress, with an undo. *@
+   sandboxed and never shares CORA's sign-in. Opening an article moves it to In progress, with an undo. Under the page,
+   "Stopped at" keeps how far you got in CORA, so another device's reading list shows it too. *@
 
 <PageTitle>@(article?.Title ?? "Read") · Trove</PageTitle>
 
@@ -108,6 +110,20 @@
                 <a href="@article.Url" target="_blank" rel="noopener noreferrer">Open it in a new tab ↗</a>
             </p>
         }
+
+        @if (article.State != ReadState.Done)
+        {
+            <form class="trove-spot-control" @onsubmit="SaveSpotAsync" @onsubmit:preventDefault aria-label="Where you stopped">
+                <label for="spot-range">
+                    <span>Stopped at</span>
+                    <input id="spot-range" type="range" min="0" max="100" step="5" @bind="spotPercent" @bind:event="oninput"
+                           aria-valuetext="@($"{spotPercent}% read")" />
+                    <span class="trove-spot-value" aria-hidden="true">@($"{spotPercent}%")</span>
+                </label>
+                <button type="submit" class="trove-button trove-spot-save" disabled="@savingSpot">@(savingSpot ? "Saving…" : "Save spot")</button>
+                <span class="trove-spot-status" role="status">@spotStatus</span>
+            </form>
+        }
     }
 </div>
 
@@ -119,6 +135,9 @@
     private FrameCheck? check;
     private string? blockedReason;
     private ReadState? moved;
+    private int spotPercent;
+    private bool savingSpot;
+    private string? spotStatus;
 
     [Parameter] public string Id { get; set; } = "";
 
@@ -137,6 +156,8 @@
         {
             return;
         }
+
+        await LoadSpotAsync();
 
         blockedReason = ReaderRules.WontFrame(article.Url, new Uri(Nav.BaseUri));
         if (blockedReason is null)
@@ -171,6 +192,56 @@
         {
             loadError = ex.Message;
         }
+    }
+
+    // Where you stopped last time, from whichever device saved it.
+    private async Task LoadSpotAsync()
+    {
+        if (await Spots.GetAsync(ResumeKind.Article, Id) is { Unit: ResumeUnit.Percent } point)
+        {
+            await ShowSpotAsync(point, "Last saved");
+        }
+    }
+
+    private async Task SaveSpotAsync()
+    {
+        if (article is null || savingSpot)
+        {
+            return;
+        }
+
+        savingSpot = true;
+        spotStatus = null;
+        try
+        {
+            var result = await Spots.SaveAsync(ResumeKind.Article, article.Id, ResumeUnit.Percent, spotPercent);
+            if (result.Kept)
+            {
+                spotStatus = $"Saved {ResumeFormat.Percent(result.Point.Value)}";
+            }
+            else
+            {
+                // Another device saved a later spot while this page was open: that one stands, so show it.
+                await ShowSpotAsync(result.Point, "A newer spot was already saved:");
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            spotStatus = $"That spot didn't save. {ex.Message}";
+        }
+        finally
+        {
+            savingSpot = false;
+        }
+    }
+
+    private async Task ShowSpotAsync(ResumePoint point, string lead)
+    {
+        spotPercent = (int)(Math.Round(point.Value / 5, MidpointRounding.AwayFromZero) * 5);
+        var from = ResumeFormat.From(point.Device, await Spots.DeviceAsync());
+        spotStatus = from is null
+            ? $"{lead} {ResumeFormat.Percent(point.Value)}"
+            : $"{lead} {ResumeFormat.Percent(point.Value)} · {from}";
     }
 
     private async Task MoveAsync(ReadState to)

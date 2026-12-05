@@ -1,6 +1,7 @@
 @page "/library/articles"
 @inject IArticleLibrary Library
 @inject TimeProvider Time
+@inject ResumeSpots Spots
 @using System.Text.Json
 
 <PageTitle>Reading list · Trove</PageTitle>
@@ -105,7 +106,7 @@
             <h2 class="trove-column-head">@state.Label() <span class="trove-count-pill">@Count(state)</span></h2>
             @foreach (var article in InColumn(state))
             {
-                <ArticleRow @key="article.Id" Article="article" Now="now" OnMove="MoveAsync" OnRemove="RemoveAsync"
+                <ArticleRow @key="article.Id" Article="article" Now="now" Spot="@SpotLabel(article)" OnMove="MoveAsync" OnRemove="RemoveAsync"
                              OnAddToCora="AddToCoraAsync" AddingToCora="addingToCora.Contains(article.Id)" />
             }
             @if (Count(state) == 0)
@@ -136,6 +137,9 @@
 
     private ArticleBoard? Board;
 
+    // How far you got in each article, saved from the reader on any device.
+    private Dictionary<string, ResumePoint> spots = [];
+
     private IEnumerable<ReadState> VisibleColumns =>
         showIgnored || tab == ReadState.Ignored ? ReadStates.All : ReadStates.Columns;
 
@@ -153,7 +157,9 @@
         loadError = null;
         try
         {
+            var reading = Spots.OfKindAsync(ResumeKind.Article);
             Board = await Library.GetBoardAsync();
+            spots = await reading;
             // An empty list opens with the add form, since adding is the only thing to do.
             showAdd = showAdd || Board.Articles.Count == 0;
         }
@@ -239,14 +245,37 @@
         }
     }
 
+    private string? SpotLabel(Article article) =>
+        spots.TryGetValue(article.Id, out var spot) && spot.Unit == ResumeUnit.Percent ? ResumeFormat.Article(spot.Value) : null;
+
     private async Task MoveAsync((Article Article, ReadState State) move)
     {
         var before = move.Article;
         if (await SaveAsync(() => PutAsync(before.Id, move.State)))
         {
+            // CORA forgets where you stopped once the article is done; undo puts the spot back.
+            var spot = move.State == ReadState.Done ? Forget(before.Id) : null;
             notice = new Notice(
                 move.State == ReadState.Ignored ? $"Skipped {before.Title}" : $"Moved {before.Title} to {move.State.Label()}",
-                Undo: () => SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)));
+                Undo: async () =>
+                {
+                    if (await SaveAsync(() => PutAsync(before.Id, before.State, before.State == ReadState.Done ? before.ReadOn : null)))
+                    {
+                        await RestoreSpotAsync(spot);
+                    }
+                });
+        }
+    }
+
+    private ResumePoint? Forget(string id) => spots.Remove(id, out var spot) ? spot : null;
+
+    // Saves a spot again as it was, with its own time and device, so it stays the newest only if nothing newer came.
+    private async Task RestoreSpotAsync(ResumePoint? spot)
+    {
+        if (spot is not null
+            && await Spots.TrySaveAsync(spot.Kind, spot.ItemId, spot.Unit, spot.Value, spot.At, spot.Device) is { } result)
+        {
+            spots[spot.ItemId] = result.Point;
         }
     }
 
@@ -328,6 +357,7 @@
         });
         if (removed)
         {
+            Forget(article.Id);
             notice = new Notice($"Removed {article.Title}", Undo: () => PutBackAsync(article));
         }
     }
