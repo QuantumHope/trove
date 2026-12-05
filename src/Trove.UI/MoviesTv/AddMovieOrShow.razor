@@ -238,18 +238,29 @@
         }
 
         searching = true;
-        var source = isShow ? "TVmaze" : "Wikidata";
+        var forShow = isShow;
+        var source = forShow ? "TVmaze" : "Wikidata";
         try
         {
             string? why;
-            if (isShow)
+            if (forShow)
             {
                 var found = await Board.LookUpShowsAsync(text);
+                if (!isShow)
+                {
+                    return; // switched to Movie while TVmaze was answering: this answer is for the other kind
+                }
+
                 (showLookup, why) = (found.Error is null ? found : null, found.Error);
             }
             else
             {
                 var found = await Board.LookUpMoviesAsync(text);
+                if (isShow)
+                {
+                    return; // switched to TV show while Wikidata was answering
+                }
+
                 (movieLookup, why) = (found.Error is null ? found : null, found.Error);
             }
 
@@ -265,7 +276,7 @@
         {
             error = ex.Message;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException)
+        catch (Exception ex) when (forShow == isShow && ex is HttpRequestException or InvalidOperationException or JsonException)
         {
             movieLookup = null;
             showLookup = null;

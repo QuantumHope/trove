@@ -223,7 +223,7 @@
                                 <button type="button" class="trove-button is-small is-quiet trove-episode-unmark" disabled="@saving"
                                         aria-label="@($"Unmark {episode.Code()}")" @onclick="() => UnmarkAsync(episode)">Unmark</button>
                             }
-                            else if (!isWatched)
+                            else if (!isWatched && aired)
                             {
                                 <button type="button" class="trove-button is-small trove-episode-upto" disabled="@saving"
                                         aria-label="@($"Watched up to {episode.Code()}")" @onclick="() => MarkAsync(episode)">Watched up to here</button>
@@ -423,28 +423,31 @@
     {
         doneAsk = false;
         await MoveAsync(ScreenState.Done, stars, rate: true);
+        selectKey++; // the status list shows where the show is, whether the move saved or not
     }
 
     private async Task MoveAsync(ScreenState state, decimal? newRating = null, bool rate = false)
     {
         var before = Show;
-        if (await SaveAsync(async () =>
-            {
-                Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(state)));
-                if (rate && newRating != Show.Rating)
-                {
-                    Set(await Board.RateShowAsync(before.Id, new(newRating)));
-                }
-            }))
+        if (!await SaveAsync(async () => Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(state)))))
         {
-            notice = new Notice($"Moved to {state.Label()}", Undo: () => SaveAsync(async () =>
+            return;
+        }
+
+        notice = new Notice($"Moved to {state.Label()}", Undo: () => SaveAsync(async () =>
+        {
+            Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State)));
+            if (Show.Rating != before.Rating)
             {
-                Set(await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State)));
-                if (Show.Rating != before.Rating)
-                {
-                    Set(await Board.RateShowAsync(before.Id, new(before.Rating)));
-                }
-            }));
+                Set(await Board.RateShowAsync(before.Id, new(before.Rating)));
+            }
+        }));
+
+        // The rating is a second step: if it fails, the move still stands, with its Undo.
+        if (rate && newRating != Show.Rating)
+        {
+            await SaveAsync(async () => Set(await Board.RateShowAsync(before.Id, new(newRating))),
+                partly: $"Moved to {state.Label()}, but the rating didn't save.");
         }
     }
 
@@ -510,10 +513,20 @@
         {
             Show? back = null;
             var kept = true;
-            if (await SaveAsync(async () => (back, kept) = await MoviesTvRestore.PutBackAsync(Board, gone, Today, s => back = s)) && back is not null)
+            var whole = await SaveAsync(async () => (back, kept) = await MoviesTvRestore.PutBackAsync(Board, gone, Today, s => back = s));
+            if (back is not null)
             {
-                notice = new Notice($"{back.Title} is back on the board");
-                if (!kept)
+                // Even when a later step failed, the show is on the board again: go to it, and say what didn't come back.
+                if (whole)
+                {
+                    notice = new Notice($"{back.Title} is back on the board");
+                }
+                else
+                {
+                    message = $"{back.Title} is back on the board, but not all of it saved. Check its column, place and rating.";
+                }
+
+                if (whole && !kept)
                 {
                     message = $"TVmaze's episode list didn't come back with it, so your place ({gone.WatchedThrough!.Code()}) couldn't be put back. Check for new episodes, then mark it again.";
                 }
@@ -534,7 +547,9 @@
         }
     }
 
-    private async Task<bool> SaveAsync(Func<Task> change)
+    /// <param name="partly">For a second step after one that saved: what to say first, and the notice (with its Undo
+    /// for the step that saved) stays.</param>
+    private async Task<bool> SaveAsync(Func<Task> change, string? partly = null)
     {
         message = null;
         try
@@ -544,13 +559,13 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
-            notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            notice = partly is null ? null : notice;
+            message = $"{partly ?? "That change didn't save."} {ex.Message}";
         }
         catch (JsonException)
         {
-            notice = null;
-            message = UnreadableAnswer;
+            notice = partly is null ? null : notice;
+            message = partly is null ? UnreadableAnswer : $"{partly} {UnreadableAnswer}";
         }
 
         return false;

@@ -264,7 +264,7 @@
             var result = await Board.AddMovieAsync(request);
             var movie = result.Movie;
             Put(movie);
-            Added(movie.State, isShow: false, movie.Owned);
+            Added(movie.State, isShow: false, movie.Owned, movie.OnWishlist());
             notice = result.AlreadyAdded
                 ? new Notice($"{movie.Title} was already on the board. It's in {movie.State.Label()}.")
                 : new Notice(movie.Owned ? $"Added {movie.Title} to the Backlog as owned" : $"Added {movie.Title} to your wishlist", Undo: () => SaveAsync(async () =>
@@ -298,8 +298,9 @@
             var result = await Board.AddShowAsync(request);
             var show = result.Show;
             Put(show);
-            Added(show.State, isShow: true, show.Owned);
-            var noList = request.TvmazeId is not null && show.EpisodeCount == 0 && !result.AlreadyAdded
+            Added(show.State, isShow: true, show.Owned, show.OnWishlist());
+            // A show TVmaze answered for has been checked, even with no episodes yet; one it didn't answer for hasn't.
+            var noList = request.TvmazeId is not null && show.EpisodesCheckedAt is null && !result.AlreadyAdded
                 ? " TVmaze didn't answer, so its episodes aren't in yet. Check for new episodes later."
                 : "";
             notice = result.AlreadyAdded
@@ -327,7 +328,7 @@
     }
 
     // What was just added shows where it landed, even when a filter would have hidden it.
-    private void Added(ScreenState state, bool isShow, bool owned)
+    private void Added(ScreenState state, bool isShow, bool owned, bool onWishlist)
     {
         tab = state;
         showAdd = false;
@@ -337,7 +338,8 @@
             kind = KindFilter.All;
         }
 
-        if ((ownership == Ownership.Owned && !owned) || (ownership == Ownership.Wishlist && owned))
+        // The same test as the filter's: an unowned one in progress or done is neither owned nor on the wishlist.
+        if ((ownership == Ownership.Owned && !owned) || (ownership == Ownership.Wishlist && !onWishlist))
         {
             ownership = Ownership.All;
         }
@@ -362,34 +364,40 @@
 
     private async Task MoveMovieToAsync(Movie before, ScreenState state, decimal? newRating = null, bool rate = false)
     {
-        var saved = await SaveAsync(async () =>
-        {
-            // Each step lands on the board as it saves, so a later step that fails leaves the board as CORA has it.
-            var moved = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(state, Today));
-            Put(moved);
-            if (rate && newRating != moved.Rating)
+        Movie? moved = null;
+        if (!await SaveAsync(async () =>
             {
-                Put(await Board.RateMovieAsync(before.Id, new(newRating)));
+                moved = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(state, Today));
+                Put(moved);
+            }) || moved is null)
+        {
+            return;
+        }
+
+        Func<Task> undo = () => SaveAsync(async () =>
+        {
+            // The old day watched goes back with it, so undoing a move out of Done keeps the day it was.
+            var back = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(before.State, Today, before.WatchedOn));
+            Put(back);
+            if (back.Rating != before.Rating)
+            {
+                Put(await Board.RateMovieAsync(before.Id, new(before.Rating)));
             }
         });
-        if (saved)
+        notice = new Notice(state switch
         {
-            var text = state switch
-            {
-                ScreenState.Skipped => $"Skipped {before.Title}",
-                ScreenState.Done => rate && newRating is { } s ? $"Watched {before.Title} and rated it {VideoFormat.Stars(s)} of 5" : $"Watched {before.Title}",
-                _ => $"Moved {before.Title} to {state.Label()}",
-            };
-            notice = new Notice(text, Undo: () => SaveAsync(async () =>
-            {
-                // The old day watched goes back with it, so undoing a move out of Done keeps the day it was.
-                var back = await Board.MoveMovieAsync(before.Id, new MoveMovieRequest(before.State, Today, before.WatchedOn));
-                Put(back);
-                if (back.Rating != before.Rating)
-                {
-                    Put(await Board.RateMovieAsync(before.Id, new(before.Rating)));
-                }
-            }));
+            ScreenState.Skipped => $"Skipped {before.Title}",
+            ScreenState.Done => $"Watched {before.Title}",
+            _ => $"Moved {before.Title} to {state.Label()}",
+        }, Undo: undo);
+
+        // The rating is a second step: if it fails, the move still stands, with its Undo.
+        if (rate && newRating != moved.Rating
+            && await SaveAsync(async () => Put(await Board.RateMovieAsync(before.Id, new(newRating))),
+                partly: $"Watched {before.Title}, but the rating didn't save.")
+            && newRating is { } s)
+        {
+            notice = new Notice($"Watched {before.Title} and rated it {VideoFormat.Stars(s)} of 5", Undo: undo);
         }
     }
 
@@ -426,7 +434,8 @@
                     return;
                 }
 
-                if (await SaveAsync(async () => Put(await Board.RateShowAsync(finished.Id, new(stars)))))
+                if (await SaveAsync(async () => Put(await Board.RateShowAsync(finished.Id, new(stars))),
+                        partly: $"Finished {before.Title}, but the rating didn't save."))
                 {
                     notice = new Notice(stars is { } s ? $"Finished {before.Title} and rated it {VideoFormat.Stars(s)} of 5" : $"Finished {before.Title}", Undo: undo);
                 }
@@ -451,28 +460,33 @@
 
     private async Task MoveShowToAsync(Show before, ScreenState state, decimal? newRating = null, bool rate = false)
     {
-        var saved = await SaveAsync(async () =>
-        {
-            var moved = await Board.MoveShowAsync(before.Id, new MoveShowRequest(state));
-            Put(moved);
-            if (rate && newRating != moved.Rating)
+        Show? moved = null;
+        if (!await SaveAsync(async () =>
             {
-                Put(await Board.RateShowAsync(before.Id, new(newRating)));
-            }
-        });
-        if (saved)
+                moved = await Board.MoveShowAsync(before.Id, new MoveShowRequest(state));
+                Put(moved);
+            }) || moved is null)
         {
-            notice = new Notice(
-                state == ScreenState.Skipped ? $"Skipped {before.Title}" : $"Moved {before.Title} to {state.Label()}",
-                Undo: () => SaveAsync(async () =>
+            return;
+        }
+
+        notice = new Notice(
+            state == ScreenState.Skipped ? $"Skipped {before.Title}" : $"Moved {before.Title} to {state.Label()}",
+            Undo: () => SaveAsync(async () =>
+            {
+                var back = await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State));
+                Put(back);
+                if (back.Rating != before.Rating)
                 {
-                    var back = await Board.MoveShowAsync(before.Id, new MoveShowRequest(before.State));
-                    Put(back);
-                    if (back.Rating != before.Rating)
-                    {
-                        Put(await Board.RateShowAsync(before.Id, new(before.Rating)));
-                    }
-                }));
+                    Put(await Board.RateShowAsync(before.Id, new(before.Rating)));
+                }
+            }));
+
+        // The rating is a second step: if it fails, the move still stands, with its Undo.
+        if (rate && newRating != moved.Rating)
+        {
+            await SaveAsync(async () => Put(await Board.RateShowAsync(before.Id, new(newRating))),
+                partly: $"Moved {before.Title} to {state.Label()}, but the rating didn't save.");
         }
     }
 
@@ -625,7 +639,9 @@
     }
 
     /// <summary>Runs a change; false, with the reason in a banner, when it didn't save.</summary>
-    private async Task<bool> SaveAsync(Func<Task> change)
+    /// <param name="partly">For a second step after one that saved: what to say first, and the notice (with its Undo
+    /// for the step that saved) stays.</param>
+    private async Task<bool> SaveAsync(Func<Task> change, string? partly = null)
     {
         message = null;
         try
@@ -635,13 +651,13 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
-            notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            notice = partly is null ? null : notice;
+            message = $"{partly ?? "That change didn't save."} {ex.Message}";
         }
         catch (JsonException)
         {
-            notice = null;
-            message = UnreadableAnswer;
+            notice = partly is null ? null : notice;
+            message = partly is null ? UnreadableAnswer : $"{partly} {UnreadableAnswer}";
         }
 
         return false;

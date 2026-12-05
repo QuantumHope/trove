@@ -72,6 +72,11 @@ episodes from TVmaze when its list is over three days old, or at once with "Chec
 undone from the notice it leaves. Neither Wikidata nor TVmaze needs a key; show details come from
 [TVmaze](https://www.tvmaze.com) (CC BY-SA), and each show's page links back to it.
 
+![Movies and TV](docs/screenshots/movies-tv.png)
+![Adding a movie or show](docs/screenshots/movies-tv-add.png)
+![A show's page](docs/screenshots/show.png)
+![A movie's page](docs/screenshots/movie.png)
+
 ## Desktop window
 
 `src/Trove.Desktop` is a desktop window for Trove, like the other HopeLab apps: it opens your CORA's `/trove/` in a
