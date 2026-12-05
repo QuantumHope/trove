@@ -41,6 +41,43 @@ public sealed class MoviesTvBoardTests : BunitContext
     }
 
     [Fact]
+    public void Each_row_has_one_next_step_skip_while_waiting_and_the_rest_in_the_menu()
+    {
+        var page = Render<MoviesAndTv>();
+
+        // Backlog: the step is Up next, Skip sits beside the menu, and Watched is in the menu.
+        var dune = page.Find("[data-movie=dune2]");
+        Assert.Equal("Up next", dune.QuerySelector(".trove-row-forward")!.TextContent);
+        Assert.NotNull(dune.QuerySelector(".trove-screen-skip-button"));
+        page.Find("[data-movie=dune2] .trove-menu-button").Click();
+        Assert.NotNull(page.Find("[data-movie=dune2]").QuerySelector(".trove-movie-watched-menu"));
+        Assert.Null(page.Find("[data-movie=dune2]").QuerySelector(".trove-menu-item.trove-screen-skip"));
+
+        // Up next: the step is Watched.
+        var arrival = page.Find("[data-movie=arrival]");
+        Assert.Equal("✓ Watched", arrival.QuerySelector(".trove-row-forward")!.TextContent);
+        Assert.NotNull(arrival.QuerySelector(".trove-screen-skip-button"));
+
+        // Done: no button, and Skip is in the menu.
+        var matrix = page.Find("[data-movie=matrix]");
+        Assert.Null(matrix.QuerySelector(".trove-row-forward"));
+        Assert.Null(matrix.QuerySelector(".trove-screen-skip-button"));
+        page.Find("[data-movie=matrix] .trove-menu-button").Click();
+        Assert.NotNull(page.Find("[data-movie=matrix]").QuerySelector(".trove-menu-item.trove-screen-skip"));
+
+        // A show typed in with no episodes, in the Backlog: the step is Up next.
+        Assert.Equal("Up next", page.Find("[data-show=local] .trove-row-forward").TextContent);
+
+        // A show in progress with an episode out: the step marks it watched, and Skip is in the menu.
+        var severance = page.Find("[data-show=severance]");
+        Assert.StartsWith("✓ Watched", severance.QuerySelector(".trove-row-forward")!.TextContent, StringComparison.Ordinal);
+        Assert.Null(severance.QuerySelector(".trove-screen-skip-button"));
+
+        page.Find("[data-movie=dune2] .trove-screen-skip-button").Click();
+        Assert.Equal(ScreenState.Skipped, board.MovieById("dune2").State);
+    }
+
+    [Fact]
     public void The_kind_filter_shows_movies_or_tv_and_counts_each()
     {
         var page = Render<MoviesAndTv>();

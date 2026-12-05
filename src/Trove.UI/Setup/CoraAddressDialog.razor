@@ -65,7 +65,7 @@
         }
         catch (UnauthorizedAccessException ex)
         {
-            error = ex.Message;
+            error = ex.Plain();
         }
         catch (Exception ex) when (HttpTroveSetup.IsServerFailure(ex))
         {

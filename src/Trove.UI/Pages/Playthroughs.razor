@@ -16,7 +16,7 @@
     }
     else
     {
-        <p class="trove-empty">Loading…</p>
+        <p class="trove-loading" role="status">Loading your playthroughs…</p>
     }
     return;
 }
@@ -127,7 +127,7 @@ else if (Board.Sync.LastError is { } error)
         }
         catch (HttpRequestException ex)
         {
-            loadError = ex.Message;
+            loadError = ex.Plain();
         }
     }
 
@@ -216,7 +216,7 @@ else if (Board.Sync.LastError is { } error)
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             notice = null;
-            message = $"That change didn't save. {ex.Message}";
+            message = $"That change didn't save. {ex.Plain()}";
             return null;
         }
     }
@@ -233,7 +233,7 @@ else if (Board.Sync.LastError is { } error)
         }
         catch (HttpRequestException ex)
         {
-            message = $"The sync didn't run. {ex.Message}";
+            message = $"The sync didn't run. {ex.Plain()}";
         }
         finally
         {

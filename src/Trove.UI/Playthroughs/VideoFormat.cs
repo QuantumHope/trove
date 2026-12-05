@@ -5,9 +5,32 @@ namespace Trove.UI.Playthroughs;
 /// <summary>Lengths, views and dates the way YouTube shows them on a video card.</summary>
 public static class VideoFormat
 {
+    /// <summary>A spot in a video as a clock, the way YouTube shows it: 6:12:11, 45:12. For where to pick up.</summary>
     public static string Length(TimeSpan length) => length.TotalHours >= 1
         ? $"{(int)length.TotalHours}:{length.Minutes:00}:{length.Seconds:00}"
         : $"{length.Minutes}:{length.Seconds:00}";
+
+    /// <summary>
+    /// How long a video runs, in hours and minutes: 36h 20m, 45m. A full playthrough runs for dozens of hours, and as a
+    /// clock (36:20:00) that reads like a time of day.
+    /// </summary>
+    /// <remarks>A video whose length isn't known yet (a premiere, or a sync that got no details) comes back empty.</remarks>
+    public static string Duration(TimeSpan length)
+    {
+        if (length <= TimeSpan.Zero)
+        {
+            return "";
+        }
+
+        var minutes = (int)Math.Round(length.TotalMinutes, MidpointRounding.AwayFromZero);
+        return minutes switch
+        {
+            < 1 => "1m",
+            < 60 => $"{minutes}m",
+            _ when minutes % 60 == 0 => $"{minutes / 60}h",
+            _ => $"{minutes / 60}h {minutes % 60}m",
+        };
+    }
 
     public static string Views(long? views) => views switch
     {

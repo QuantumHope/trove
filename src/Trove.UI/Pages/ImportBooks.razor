@@ -194,15 +194,15 @@
         }
         catch (FormatException ex)
         {
-            error = ex.Message;
+            error = ex.Plain();
         }
         catch (IOException ex)
         {
-            error = $"That file couldn't be read. {ex.Message}";
+            error = $"That file couldn't be read. {ex.Plain()}";
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            error = $"CORA couldn't check the file. {ex.Message}";
+            error = $"CORA couldn't check the file. {ex.Plain()}";
         }
         catch (JsonException)
         {
@@ -230,7 +230,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
-            error = $"The import didn't finish. Nothing you see here was lost, and importing again picks up where it stopped. {ex.Message}";
+            error = $"The import didn't finish. Nothing you see here was lost, and importing again picks up where it stopped. {ex.Plain()}";
         }
         catch (JsonException)
         {
