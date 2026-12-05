@@ -36,6 +36,7 @@ internal sealed class FakeGameLibrary : IGameLibrary
     public string? ConnectError { get; set; }
     public string? RateFailure { get; set; }
     public string? LoadFailure { get; set; }
+    public string? PreferencesFailure { get; set; }
 
     public void Clear() => games.Clear();
 
@@ -123,6 +124,11 @@ internal sealed class FakeGameLibrary : IGameLibrary
     public Task<SteamStatus> SetPreferencesAsync(SteamPreferencesRequest request, CancellationToken cancellationToken = default)
     {
         Preferences.Add(request.PullInPlayed);
+        if (PreferencesFailure is not null)
+        {
+            throw new HttpRequestException(PreferencesFailure);
+        }
+
         Status = Status with { PullInPlayed = request.PullInPlayed };
         return Task.FromResult(Answer);
     }

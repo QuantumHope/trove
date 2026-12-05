@@ -90,7 +90,7 @@
                 <div class="trove-banner is-warning trove-steam-error" role="status"><span>The last sync didn't finish. @lastError</span></div>
             }
             <label class="trove-check">
-                <input type="checkbox" class="trove-steam-pull-in" checked="@st.PullInPlayed" disabled="@steamBusy" @onchange="SetPullInAsync" />
+                <input type="checkbox" class="trove-steam-pull-in" @bind="pullIn" @bind:after="SetPullInAsync" disabled="@steamBusy" />
                 <span>Bring games I play onto the board</span>
             </label>
             <p class="trove-settings-text trove-settings-source">@(st.PullInPlayed ? "A Steam game you play moves to In progress by itself." : "Games you play stay on the Steam shelf until you add them.")</p>
@@ -208,12 +208,14 @@
     private bool syncing;
     private bool changingProfile;
     private bool confirmingDisconnect;
+    // The pull-in box, set from CORA's answer and put back when a change doesn't save.
+    private bool pullIn;
 
     private async Task LoadSteamAsync()
     {
         try
         {
-            steam = await Games.GetSteamAsync();
+            Show(await Games.GetSteamAsync());
             steamProblem = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
@@ -226,24 +228,35 @@
         }
     }
 
+    private void Show(SteamStatus next)
+    {
+        steam = next;
+        pullIn = next.PullInPlayed;
+    }
+
     // Only api/steam says whether this is CORA's admin; the other answers say no, so keep what the first read said.
     private SteamStatus KeepAdmin(SteamStatus next) => next with { CanSetKey = next.CanSetKey || steam is { CanSetKey: true } };
 
     private void SteamConnected(ConnectSteamResult result)
     {
-        steam = KeepAdmin(result.Steam);
+        Show(KeepAdmin(result.Steam));
         changingProfile = false;
         steamProblem = null;
         steamNote = $"Connected {(result.Steam.PersonaName is { Length: > 0 } name ? name : "your Steam profile")}: {Trove.UI.Games.VideoGameFormat.GameCount(result.Steam.ShelfCount)} on the Steam shelf.";
     }
 
-    private Task SetPullInAsync(ChangeEventArgs e) =>
-        SteamChangeAsync(async () =>
+    private async Task SetPullInAsync()
+    {
+        var on = pullIn;
+        await SteamChangeAsync(async () =>
         {
-            var on = e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
-            steam = KeepAdmin(await Games.SetPreferencesAsync(new SteamPreferencesRequest(on)));
+            Show(KeepAdmin(await Games.SetPreferencesAsync(new SteamPreferencesRequest(on))));
             steamNote = on ? "Games you play on Steam will come onto the board." : "Games you play on Steam will stay on the shelf.";
         });
+
+        // A save that failed puts the box back the way CORA has it.
+        pullIn = steam?.PullInPlayed ?? pullIn;
+    }
 
     private Task SyncSteamAsync() =>
         SteamChangeAsync(async () =>
@@ -252,7 +265,7 @@
             try
             {
                 var result = await Games.SyncSteamAsync();
-                steam = KeepAdmin(result.Steam);
+                Show(KeepAdmin(result.Steam));
                 steamNote = result.Steam.LastError is null ? Trove.UI.Games.VideoGameFormat.Synced(result) : null;
             }
             finally

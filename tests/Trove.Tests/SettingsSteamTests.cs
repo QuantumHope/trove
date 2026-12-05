@@ -44,6 +44,19 @@ public sealed class SettingsSteamTests : BunitContext
     }
 
     [Fact]
+    public void A_pull_in_change_that_didnt_save_puts_the_box_back()
+    {
+        games.PreferencesFailure = "CORA is restarting.";
+        var page = Render<Settings>();
+
+        page.Find(".trove-steam-pull-in").Change(false);
+
+        Assert.False(games.Preferences.Single());
+        Assert.True(page.Find(".trove-steam-pull-in").HasAttribute("checked"));
+        Assert.Contains("CORA is restarting.", page.Find(".trove-steam-settings [role=alert]").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_key_link_stays_for_an_admin_after_a_change_or_a_sync()
     {
         var page = Render<Settings>();
