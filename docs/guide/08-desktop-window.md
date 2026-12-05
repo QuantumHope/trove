@@ -98,4 +98,3 @@ dotnet test Trove.slnx
 TROVE_SCREENSHOTS=docs/screenshots/desktop dotnet test tests/Trove.Desktop.Tests --filter RenderTests
 ```
 
-Back to the [guide's contents](README.md).

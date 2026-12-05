@@ -134,14 +134,21 @@ into `Trove.UI/wwwroot/themes`, which git ignores, so change a theme in Shared, 
 
 ## The guide's reader
 
-The pages in `docs/guide` are built into `Trove.UI` as embedded files, so the guide works offline and is always the
-version the app was built from. `Trove.Core/Docs/GuidePages` reads each page's front matter, number and links, and
-`Trove.UI/Docs/GuideMarkdown` turns it into HTML with Markdig:
+**Settings → Docs** opens `Pages/Docs.razor` at `/trove/docs/{page}`: a tab per page down the side, or a row of tabs on
+a phone. The pages in `docs/guide` are built into `Trove.Core` as embedded files, so the guide works offline and is
+always the version the app was built from. `Trove.Core/Docs/GuidePages` reads each page's number, front matter and
+links, and `Trove.UI/Docs/GuideMarkdown` turns it into HTML with Markdig:
 
+- raw HTML in a page shows as text, and headings get GitHub's ids, so `page.md#heading` lands in the same place here
+  and on GitHub;
 - a link to another page opens that page's tab, a `#heading` link stays on the page, a link to any other file in the
   repo opens it on GitHub, and a web link opens in a new tab;
-- a `mermaid` block is drawn by `docs.js`, which loads Mermaid only on a page that has one, and draws it in the theme on
-  screen. If Mermaid can't load, the diagram's text shows instead.
+- a `mermaid` block is drawn by `docs.js`, which loads Mermaid from jsDelivr only on a page that has one, draws it in
+  the theme on screen, and draws it again when the theme changes. Offline, or if Mermaid can't load, the diagram's text
+  shows instead.
+
+A test (`GuidePageTests`) follows every link in the guide and fails if a page, heading or repository file it points to
+is missing.
 
 ## Tests
 
