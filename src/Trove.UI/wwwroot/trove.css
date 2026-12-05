@@ -1333,3 +1333,7 @@ a.trove-steam-name:hover { color: var(--accent-blue); }
     .trove-spot-control { padding: var(--space-sm); }
     .trove-spot-control .trove-button { min-height: 44px; }
 }
+.trove-shelf-item.is-vgame { width: 200px; }
+.trove-shelf-item.is-vgame .trove-vgame-art { border-radius: 8px; transition: transform 0.2s ease; }
+.trove-shelf-item.is-vgame:hover .trove-vgame-art { transform: translateY(-2px); }
+@media (max-width: 767px) { .trove-shelf-item.is-vgame { width: 176px; } }

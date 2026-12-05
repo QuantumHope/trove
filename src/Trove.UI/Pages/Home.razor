@@ -3,6 +3,7 @@
 @inject IPlaythroughLibrary Playthroughs
 @inject IArticleLibrary Articles
 @inject IBookLibrary BookLibrary
+@inject IGameLibrary GameLibrary
 @inject IJSRuntime JS
 @using System.Text.Json
 
@@ -133,8 +134,45 @@
     }
 </section>
 
+<section class="trove-shelf" aria-labelledby="shelf-games">
+    <div class="trove-shelf-head">
+        <h2 id="shelf-games">Games @if (games is { Count: > 0 }) {<span class="trove-count-pill">@games.Count</span>}</h2>
+        <a class="trove-shelf-all" href="library/games">See all</a>
+    </div>
+    @if (gameError is not null)
+    {
+        <div class="trove-banner is-error" role="alert">
+            <span>Your games didn't load. @gameError</span>
+            <button type="button" class="trove-button is-small" @onclick="LoadGamesAsync">Try again</button>
+        </div>
+    }
+    else if (games is null)
+    {
+        <p class="trove-empty">Loading…</p>
+    }
+    else if (games.Count == 0)
+    {
+        <p class="trove-empty trove-shelf-empty">Nothing in progress or up next. <a href="library/games">Add a game</a> or <a href="library/games/steam">bring in your Steam games</a>.</p>
+    }
+    else
+    {
+        <ul class="trove-shelf-row" role="list">
+            @foreach (var game in games)
+            {
+                <li @key="game.Id">
+                    <a class="trove-shelf-item is-vgame" href="library/games" data-vgame="@game.Id">
+                        <GameArt Url="@game.ImageUrl" Name="@game.Name" />
+                        <span class="trove-shelf-title">@game.Name</span>
+                        <span class="trove-shelf-meta">@GameLine(game)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
 <section class="trove-shelf is-later" aria-labelledby="shelf-later">
-    <h2 id="shelf-later" class="trove-shelf-later-title">Movies and TV, games</h2>
+    <h2 id="shelf-later" class="trove-shelf-later-title">Movies and TV</h2>
     <p>These shelves fill in as each source is set up. <a href="sources">See sources</a></p>
 </section>
 
@@ -149,7 +187,38 @@
     private bool readResume;
     private IJSObjectReference? player;
 
-    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync());
+    private List<VideoGame>? games;
+    private string? gameError;
+
+    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVideosAsync(), LoadArticlesAsync(), LoadBooksAsync(), LoadGamesAsync());
+
+    private async Task LoadGamesAsync()
+    {
+        gameError = null;
+        try
+        {
+            var board = await GameLibrary.GetBoardAsync();
+            // In progress first, most recently played; then up next by name.
+            games =
+            [
+                .. board.Games.Where(g => g.State == VideoGameState.InProgress).OrderByDescending(g => g.LastPlayedAt ?? g.AddedAt),
+                .. board.Games.Where(g => g.State == VideoGameState.UpNext).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase),
+            ];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            gameError = ex.Message;
+        }
+        catch (JsonException)
+        {
+            gameError = Unreadable;
+        }
+    }
+
+    private static string GameLine(VideoGame game) =>
+        game.State == VideoGameState.InProgress
+            ? game.PlaytimeMinutes > 0 ? $"In progress · {VideoGameStates.Playtime(game.PlaytimeMinutes)}" : "In progress"
+            : "Up next";
 
     private async Task LoadVideosAsync()
     {

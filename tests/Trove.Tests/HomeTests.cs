@@ -11,6 +11,7 @@ public sealed class HomeTests : BunitContext
     private readonly PlaythroughBoardTests.FakeLibrary videos = new();
     private readonly ArticleBoardTests.FakeLibrary articles = new();
     private readonly FakeBookLibrary books = new();
+    private readonly FakeGameLibrary games = new();
 
     public HomeTests()
     {
@@ -18,6 +19,18 @@ public sealed class HomeTests : BunitContext
         Services.AddSingleton<IPlaythroughLibrary>(videos);
         Services.AddSingleton<IArticleLibrary>(articles);
         Services.AddSingleton<IBookLibrary>(books);
+        Services.AddSingleton<Trove.Core.Games.IGameLibrary>(games);
+    }
+
+    [Fact]
+    public void The_games_shelf_shows_games_in_progress_then_up_next()
+    {
+        var page = Render<Home>();
+
+        Assert.Equal(["hades", "zelda"], page.FindAll("a[data-vgame]").Select(a => a.GetAttribute("data-vgame")));
+        Assert.Contains("In progress · 12.5 h played", page.Find("[data-vgame=hades]").TextContent, StringComparison.Ordinal);
+        Assert.Contains("Up next", page.Find("[data-vgame=zelda]").TextContent, StringComparison.Ordinal);
+        Assert.Equal("library/games", page.Find("[data-vgame=hades]").GetAttribute("href"));
     }
 
     [Fact]
