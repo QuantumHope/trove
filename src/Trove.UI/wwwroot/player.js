@@ -146,7 +146,7 @@ export async function mount(host, videoId, startAt, dotnet) {
                 if (e.data === s.PLAYING) {
                     finished = false;
                     started = true;
-                    dotnet.invokeMethodAsync("OnPlaying");
+                    dotnet.invokeMethodAsync("OnPlaying").catch(() => { });
                     clearInterval(timer);
                     timer = setInterval(keep, reportEvery);
                 } else if (e.data === s.PAUSED) {
@@ -156,12 +156,12 @@ export async function mount(host, videoId, startAt, dotnet) {
                     clearInterval(timer);
                     finished = true;
                     forget(videoId);
-                    dotnet.invokeMethodAsync("OnEnded");
+                    dotnet.invokeMethodAsync("OnEnded").catch(() => { });
                 }
             },
             onError: e => {
                 if (!gone) {
-                    dotnet.invokeMethodAsync("OnPlayerError", e.data);
+                    dotnet.invokeMethodAsync("OnPlayerError", e.data).catch(() => { });
                 }
             },
         },
